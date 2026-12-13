@@ -12,8 +12,14 @@ advice or legal representation. For real-world legal implications,
 contact a qualified legal adviser. In an immediate emergency, call
 **112**.
 
-> **Journal release.** The tag `journal-final-2026-12` is the final evaluated
-> journal implementation: 1,943 chunks from ten sources, the same promoted
+> **Journal release.** The tag `journal-final-2026-12-r2` is the final
+> post-confirmation implementation: the same corpus and encoder as
+> `journal-final-2026-12`, with a rewritten explicit-citation parser and
+> broader emergency and adviser routing, evaluated on a second,
+> separately authored confirmation set frozen before the change
+> ([eval/confirmation2](eval/confirmation2/RESULTS.md)). The tag
+> `journal-final-2026-12` is the implementation evaluated on the first
+> confirmation set: 1,943 chunks from ten sources, the same promoted
 > `m12_run2` encoder, current statutory editions (Constitution as on
 > 10 September 2026, Consumer Protection Act as on 1 September 2026), a
 > provision-level statutory currency register, and generalised safety and
@@ -171,7 +177,8 @@ yesterday") routes to the `serious` adviser tier rather than to a
 helpline -- immediacy always defeats the historical reading, never the
 reverse. Emergency
 messages are fixed configuration text naming only official national
-helplines (112, 181, 1098, 1930); nothing is generated or invented.
+helplines (112, 181, 1098, 1930, Tele-MANAS 14416, and 108 for an
+ambulance where it operates); nothing is generated or invented.
 
 This is a deliberately conservative rule policy, not an exhaustive
 emergency classifier: it will not recognise every possible phrasing of
@@ -268,8 +275,17 @@ floor 0.41 evaluated against the top hit's dense score.
 > 30/44 to 1/44. On a separately frozen 260-probe confirmation set,
 > false accepts were 7/100 (release: 11/100), emergency route misses 7/20
 > (release: 14/20) and adviser misses 9/20 (release: 9/20). Two pre-declared
-> acceptance criteria (emergency and adviser routing) were not met. The
-> numbers below are the 1,840-chunk results and keep their original scope.
+> acceptance criteria (emergency and adviser routing) were not met, and
+> neither was explicit-citation display (23 of 30 explicit citations
+> displayed). Those results are kept as they were.
+> After that set was examined it became development data, and a second
+> 240-prompt confirmation set was authored separately and frozen before the
+> post-confirmation rules were written. On it the post-confirmation
+> implementation met 3 of 6 pre-declared criteria: false accepts 4/80,
+> false abstains 4/130 and explicit-citation display 39/40 met them;
+> missed emergencies 15/30, missed adviser routes 21/30 and 4 over-routed
+> education questions did not. See [eval/confirmation2](eval/confirmation2/RESULTS.md).
+> The numbers below are the 1,840-chunk results and keep their original scope.
 
 These are the deployed system's benchmark numbers on the path production
 actually runs (`run_eval.py --production-path --mode hybrid`). The
@@ -340,6 +356,10 @@ All verified at the freeze:
 | Production build | clean | `npm run build` |
 | DB integration (real MongoDB) | CI job | `npm run test:integration -w @cap/api` |
 | Compose stack smoke | scheduled CI job | `.github/workflows/integration.yml` |
+
+At the December 2026 post-confirmation revision: Python 569 passed, API
+319, web 278, MongoDB integration 22; `npm audit` and `pip-audit` report
+no known vulnerabilities.
 
 `.github/workflows/ci.yml` runs typecheck, tests, build and `git diff
 --check`, plus the MongoDB integration job and the Python suite, on every

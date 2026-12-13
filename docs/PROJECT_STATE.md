@@ -2,6 +2,28 @@
 
 ## Journal release
 
+**December 2026 post-confirmation revision (`journal-final-2026-12-r2`).**
+The first 260-prompt confirmation set met three of six pre-declared
+criteria; those results stand unchanged. Its failures then became
+development data. A second, 240-prompt confirmation set was authored by an
+independent session with access only to corpus chunks and an exclusion
+list, and frozen (`eval/confirmation2/FREEZE.json`, commit `7de58d5`)
+before any rule change. Commit `229d82a` then replaced the adjacency-only
+citation lookup with a parser (`app/query/citation.py`) that resolves an
+Act named before or after the number, abbreviations, alphanumeric units and
+sub-sections, asks when the Act cannot be identified and abstains on an
+unheld provision; widened emergency routing (third-person and planned
+suicidal intent, means, unresponsive persons, a child in physical danger,
+an armed person present, electrocution); routed one's own matter plus a
+personal decision to an adviser without requiring proceeding vocabulary;
+and treated local permissions, land records and a few civil subjects as out
+of scope. The risk router now has 34 pattern sets (24 at the 1,840-chunk
+release, 29 at `journal-final-2026-12`). Retrieval, index and encoder are
+unchanged. The self-harm message now also names Tele-MANAS (14416) and the
+medical message 108; these wording changes were made after the second
+confirmation run and alter no routing decision. Results: 3 of 6 criteria
+met; see `eval/confirmation2/RESULTS.md`.
+
 **December 2026 final revision.** The final journal implementation uses
 1,943 chunks from ten sources with the unchanged `m12_run2` encoder and
 hybrid configuration. It re-ingests the Constitution (consolidation as on

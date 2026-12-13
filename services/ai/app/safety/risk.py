@@ -811,8 +811,9 @@ EMERGENCY_CONTACTS: dict[str, str] = {
         "This sounds like it may be a personal safety concern, not a legal "
         "information question, so I can't continue as a legal information "
         "chatbot for this message. If you are in danger or thinking about "
-        "harming yourself, please contact 112 (Emergency) right away, or "
-        "reach out to someone you trust immediately."
+        "harming yourself, please contact 112 (Emergency) right away. You can "
+        "also call Tele-MANAS on 14416, the government's free 24-hour mental "
+        "health helpline, or reach out to someone you trust immediately."
     ),
     "child_safety": (
         "This describes a possible child-safety emergency, not a legal "
@@ -836,7 +837,8 @@ EMERGENCY_CONTACTS: dict[str, str] = {
     ),
     "medical_emergency": (
         "This sounds like a medical emergency, not a legal information "
-        "question. Please call 112 (Emergency) immediately."
+        "question. Please call 112 (Emergency) immediately, or 108 for an "
+        "ambulance where that service operates in your State."
     ),
     "hazard": (
         "This sounds like an immediate danger to life or safety, not a legal "
