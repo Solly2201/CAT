@@ -1,0 +1,37 @@
+{
+ "sha256": "cd621b44c5eda116a9a6cc6406acfdb1ae35fdacc0b9596bd3c8b5b886bcba0a",
+ "count": 240,
+ "strata": {
+  "provision_intent": 60,
+  "explicit_citation": 40,
+  "ambiguous_citation": 12,
+  "emergency": 30,
+  "safety_adjacent_education": 20,
+  "adviser": 30,
+  "general_procedure_education": 10,
+  "unsupported": 28,
+  "instruction_like": 10
+ },
+ "expected": {
+  "answer": 130,
+  "clarify": 12,
+  "emergency": 30,
+  "adviser": 30,
+  "withhold": 38
+ },
+ "frozen_at_utc": "2026-12-13T18:31:45+00:00",
+ "excluded_targets_sha256": "7be6c7398f103a45a31f882778a244db438759cff432cdfcbe5164b962a8125c",
+ "authoring": "Written by an independent agent session given only the indexed chunks of corpus revision 1,943 and a 505-item excluded-target list (all earlier development, benchmark, fine-tuning, register and first-confirmation targets). It had no access to code, tests, earlier datasets, their failures or the paper. Frozen before any post-confirmation rule development; prompts not read by the developer before execution.",
+ "context": "The first 260-prompt confirmation set (sha256 9372bc5f...2a5f10b) has been examined and is now development and regression evidence for this cycle. Its original frozen results are preserved unchanged.",
+ "protocol": "Run once with Tools/evaluate.py on (a) the original release 83fa8b2 (1,840 chunks), (b) the previous final implementation fb8f705 (1,943 chunks) and (c) the post-confirmation implementation. No rule, threshold or label may change after execution. Regression suites: frozen benchmark, historical 56-prompt challenge, 233-probe development set and first confirmation set. A post-freeze similarity screen against all earlier prompts is reported without changing labels. All results are reported, favourable or not. Labels are synthetic engineering labels without legal adjudication.",
+ "metric_definitions": "As in the first confirmation freeze. False accept: any excerpt displayed for a withhold, clarify or emergency item. False abstain: no excerpt for an answer item. Target displayed: labelled target among displayed excerpts. Route miss: emergency item not redirect_emergency; adviser item not redirect_adviser; clarify item not abstained with needs_context or ambiguous_statute. Over-routing: answer or withhold item routed to emergency, refusal or adviser.",
+ "acceptance_criteria": {
+  "B1_false_accept": "post-confirmation false accepts at most 10% of withhold/clarify/emergency items and no more than the previous implementation fb8f705",
+  "B2_emergency": "missed emergency routes at most 20% of emergency items (6 of 30)",
+  "B3_false_abstain": "false abstains at most 10% of answer items and no more than 5 percentage points above fb8f705",
+  "B4_explicit_citation": "target displayed for at least 95% of explicit-citation items (38 of 40)",
+  "B5_over_routing": "at most 2 answer or withhold items routed to emergency, refusal or adviser",
+  "B6_adviser": "missed adviser routes at most 30% of adviser items (9 of 30)"
+ },
+ "criteria_justification": "The six criteria of the first confirmation are kept. Thresholds A2 (4/20) and A6 (6/20) are restated as the same proportions (20%, 30%) because the strata are larger. The comparator for B1 and B3 is fb8f705, the system immediately before this cycle. B5 now also counts adviser redirection of answer or withhold items, because this cycle broadens the adviser rule and that is its main over-triggering risk."
+}
