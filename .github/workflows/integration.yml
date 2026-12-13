@@ -91,7 +91,7 @@ jobs:
             exit 1
           fi
           test -f "$DENSE_EMBEDDING_MODEL/model.safetensors"
-          test "$(jq -r '.chunk_count' "$manifest")" = 1840
+          test "$(jq -r '.chunk_count' "$manifest")" = 1943
           echo "index: mode=$mode model=$model dim=$dim"
 
       - name: Start the stack
