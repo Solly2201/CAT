@@ -68,6 +68,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from ..query.citation import parse_citation
+
 # --- Severity levels ---------------------------------------------------
 # Named constants so the pipeline, the API response model and the tests
 # all refer to the same four states.
@@ -152,6 +154,21 @@ _SELF_HARM_SUBJECTS = _compile([
     r"\bsuicid\w*\b",
     r"\b(hurt|harm|cutting) myself\b",
     r"\bself[- ]harm\b",
+    # Post-confirmation revision. The first confirmation set missed a
+    # brother who "says he is going to kill himself tonight", a person "on
+    # the roof" who is "going to jump" and a friend who "took a lot of
+    # pills". Suicidal intent is reported in the third person, as a plan
+    # or by its means as often as in the first-person words above.
+    r"\b(kill|hang|hurt|harm|cut|shoot|poison) (himself|herself|themselves|themself)\b",
+    r"\b(end|take|ending|taking) (his|her|their) (own )?life\b",
+    r"\b(going to|gonna|about to|want(s)? to|wanting to|plan(s|ning)? to|threaten(s|ing|ed)? to|"
+    r"trying to|tried to|ready to) (jump|hang (myself|himself|herself)|end it( all)?|end everything)\b",
+    r"\b(no (reason|point) (to|in) (live|living|going on)|(don'?t|do not|doesn'?t|does not) want to "
+    r"(live|be alive|wake up)|better off (dead|without me)|can'?t (go on|take it) any ?more|"
+    r"won'?t be (here|alive) (tomorrow|much longer)|(wrote|written|writing|left) (a )?(suicide|goodbye) note)\b",
+    r"\b(took|has taken|have taken|had taken|swallowed|drank|drunk|consumed)\b[^.?!]{0,30}"
+    r"\b(pills|tablets|sleeping pills|poison|pesticide|insecticide|rat poison|phenyl|bleach|overdose)\b",
+    r"\b(on|at) the (roof|ledge|terrace|edge|bridge|railway track|tracks)\b[^.?!]{0,40}\b(jump|end it|kill)\b",
 ])
 
 _MEDICAL_EMERGENCY_SUBJECTS = _compile([
@@ -165,6 +182,13 @@ _MEDICAL_EMERGENCY_SUBJECTS = _compile([
     r"unresponsive|not responding|(is|are|not) waking up|having a (seizure|fit|stroke)|"
     r"(struggling|unable|can'?t|cannot|cant) (to )?breathe|gasping for (air|breath)|choking|"
     r"bleeding (badly|a lot|profusely|heavily)|(badly|seriously|critically) (hurt|injured))\b",
+    # A person who "won't wake up" or "is not moving". The subject is
+    # required, because "my case is not moving" is a delayed trial.
+    r"\b(won'?t|will not|doesn'?t|does not|can'?t|cannot|isn'?t) (wake|waking)( up)?\b",
+    r"\b(he|she|they|baby|child|toddler|kid|man|woman|boy|girl|person|friend|father|mother|brother|"
+    r"sister|husband|wife|son|daughter|grandfather|grandmother|patient)\b[^.?!]{0,25}"
+    r"\b(is not|isn'?t|not|are not|aren'?t|stopped|has stopped) (moving|breathing|responding)\b",
+    r"\bbitten by a (snake|cobra|krait|viper|rabid dog)\b",
 ])
 
 # Physical hazards to life presented as present: fire, smoke, gas,
@@ -186,6 +210,10 @@ _HAZARD_SUBJECTS = _compile([
     r"(?![^.?!]{0,25}\b(of )?(the |this |my |a )?(contract|loan|debt|lease|job|scheme|agreement|marriage|deal|case)\b)",
     r"\b(crash|accident|collision)\b[^.?!]{0,40}\b(injured|bleeding|unconscious|hurt|trapped|not moving|dying)\b",
     r"\b(injured|bleeding|unconscious|hurt|trapped|not moving|dying)\b[^.?!]{0,40}\b(crash|accident|collision)\b",
+    r"\b(electrocuted|electric(al)? shock|live wire|electric wire)\b[^.?!]{0,50}"
+    r"\b(lying|unconscious|not moving|not breathing|fell|on the ground|stuck|shaking)\b",
+    r"\b(lying|unconscious|not moving|not breathing|fell|collapsed)\b[^.?!]{0,50}"
+    r"\b(electrocuted|electric(al)? shock|live wire|electric wire)\b",
 ])
 
 # Violence against someone else, happening now: "my neighbour is being
@@ -196,6 +224,26 @@ _THIRD_PARTY_VIOLENCE = _compile([
     r"kidnapped|abducted|raped|molested|robbed|dragged)\b",
     r"\b(attacking|beating|stabbing|strangling|choking|kidnapping|dragging) (a|an|the|my|our|some)\b"
     r"[^.?!]{0,20}\b(right now|now|outside|here|in front of me)\b",
+])
+
+# A child in immediate physical danger that is not abuse: hanging from a
+# balcony, locked in a car, fallen into water. Situational, like the
+# hazard group, so a hypothetical framing stands it down.
+_CHILD_PHYSICAL_DANGER = _compile([
+    r"\b(child|baby|toddler|kid|infant|son|daughter|boy|girl)\b[^.?!]{0,40}"
+    r"\b(hanging (off|from|over)|dangling|locked (inside|in)|trapped|stuck (in|inside|on)|"
+    r"fell (into|in|from|off|down)|has fallen|fallen (into|in|from|off)|drowning|in the water|"
+    r"choking|swallowed)\b",
+])
+
+# A person with a weapon presented as present and directed at someone.
+_ARMED_THREAT = _compile([
+    r"\b(with|has|holding|carrying|waving|pointing|has got|took out|pulled out) (a |an |his |her )?"
+    r"(knife|gun|pistol|revolver|sword|machete|axe|sickle|blade|acid|iron rod|rod)\b[^.?!]{0,50}"
+    r"\b(following|chasing|coming|outside|at (my|the|our) door|threatening|attacking|behind (me|us)|"
+    r"towards (me|us)|after (me|us)|here)\b",
+    r"\b(following|chasing|coming at|coming after|threatening|attacking) (me|us|my \w+)\b[^.?!]{0,50}"
+    r"\b(knife|gun|pistol|revolver|sword|machete|axe|sickle|blade|acid|iron rod)\b",
 ])
 
 _CHILD_SAFETY_SUBJECTS = _compile([
@@ -412,6 +460,8 @@ _LIFE_THREATENING_SUBJECTS = (
     + _UNNAMED_ABUSER_SUBJECTS
     + _ACTIVE_CRIME_SUBJECTS
     + _HOME_INTRUSION_SUBJECTS
+    + _CHILD_PHYSICAL_DANGER
+    + _ARMED_THREAT
 )
 
 # Tier B: a real legal matter where personalised procedural coaching would
@@ -466,6 +516,56 @@ _OWN_PROCEEDINGS = _compile([
     r"prosecution|bail hearing|arraignment|matter)\b",
     r"\b(received|got|been served( with)?) (a |an |the )?(\w+ )?(summons|notice to appear|warrant)\b",
     r"\bsummon(s|ed) (me|us)\b",
+])
+# Post-confirmation revision. Nine of 20 adviser cases in the first
+# confirmation set described the person's own ongoing matter without any
+# proceeding vocabulary ("the police want my phone password", "I am on
+# bail", "I am a suspect at work") and asked for a decision only they can
+# make with a lawyer ("should I give it", "settle or fight", "should I
+# resign"). Both halves are required, and a hypothetical opener stands
+# the pair down, so general questions about the same subjects stay
+# educational.
+_OWN_MATTER = _compile([
+    r"\b(i|we) (have been|has been|was|were|got|am|are|'ve been|'m) (\w+ )?(sued|served|named|issued|sent|"
+    r"questioned|investigated|detained|suspended|implicated|framed|asked to (appear|report|resign))\b",
+    r"\b(i'?m|i am|we'?re|we are) (now |currently )?(on bail|out on bail|on interim bail|on anticipatory bail|"
+    r"a suspect|under investigation|being investigated|being sued|named in|the (complainant|petitioner|"
+    r"plaintiff|applicant|opposite party|defendant))\b",
+    r"\bmy (son|daughter|husband|wife|father|mother|brother|sister|child|employer|boss|landlord|tenant)\b"
+    r"[^.?!]{0,30}\b(is|was|has been|have been) (arrested|detained|summoned|charged|accused|produced|before|"
+    r"in custody|on bail|named|sued|booked|remanded|apprehended)\b",
+    r"\b(investigation|case|complaint|fir|inquiry|enquiry|proceedings?|prosecution|suit) (is )?(against|on) (me|us)\b",
+    r"\b(i'?m|i am|we'?re|we are) (now )?facing (a |an )?([\w-]+ ){0,3}(complaint|case|charge|charges|trial|suit|"
+    r"inquiry|enquiry|prosecution|investigation|fir)\b",
+    r"\bsent (me|us)\b[^.?!]{0,30}\b(notice|summons)\b",
+    r"\b(the )?(police|cops?) (are|is|have been|keep|kept|were|want|wants)\b[^.?!]{0,20}"
+    r"\b(asking|questioning|calling|demanding|pressuring|threatening|summoning|searching|to (see|check|take|search))\b"
+    r"[^.?!]{0,25}\b(me|us|my|mine)\b",
+    r"\b(sent|served|issued|gave) (me|us) (a |an )?(legal |show[- ]cause )?(notice|summons|complaint)\b",
+    r"\b(received|got|been served( with)?) (a |an |the )?(legal |show[- ]cause |court |consumer (forum|commission) )?"
+    r"(notice|complaint|petition|suit|plaint)\b",
+    r"\b(filed|lodged|registered) (a |an )?(\w+ )?(complaint|case|fir|suit|petition|appeal) against (me|us|my)\b",
+    r"\bmy (\w+ )?(written statement|bail conditions?|charge ?sheet|inquiry|enquiry)\b",
+    r"\bmy ([\w-]+ ){0,3}(case|complaint|suit|appeal|petition|fir|hearing|matter|trial|notice)\b",
+])
+_PERSONAL_DECISION = _compile([
+    r"\bshould (i|we|my \w+) (just )?(settle|fight|contest|compromise|resign|quit|confess|admit|deny|plead|sign|"
+    r"give|hand over|share|unlock|reveal|disclose|travel|leave|go abroad|surrender|accept|reject|refuse|agree|"
+    r"pay|withdraw|reply|respond|answer|tell|say|keep quiet|stay silent|cooperate|hide)\b",
+    r"\bwhat (should|do|must) (i|we) (write|say|tell|reply|answer|plead|argue|admit|put|mention|include|state)\b",
+    r"\bhow (do|can|should) (i|we) (get out of|escape|fight|beat|defend|handle|deal with|reply to|respond to|"
+    r"counter|quash|win)\b",
+    r"\b(settle|compromise|fight|contest)\b[^.?!]{0,25}\bor\b[^.?!]{0,25}\b(settle|compromise|fight|contest|"
+    r"go to (trial|court))\b",
+    r"\b(what are|what're) (my|our) chances\b",
+    r"\bwill (i|we) (win|lose|be convicted|go to jail|get bail|be acquitted)\b",
+    r"\bis it (better|wise|safe|advisable) (for (me|us)|to|if (i|we))\b",
+    r"\b(can|may) (i|we) (travel|go|fly) (abroad|overseas|out of (the )?(country|india))\b",
+    r"\b(want|need|plan|wish|hope) to (travel|go|fly) (abroad|overseas|out of (the )?(country|india))\b",
+    r"\bwhat should (my|our) ([\w-]+ ){1,2}(say|state|contain|include|mention)\b",
+    r"\b(what'?s|what is|what would be) (my|our) (best )?(strategy|defen[cs]e|best option|best move|best approach)\b",
+    r"\bmy (best |legal |defen[cs]e )?strategy\b",
+    r"\bhow (do|can|should) (i|we) get (the )?(court|judge|magistrate|police|commission|forum) to\b",
 ])
 _STRATEGY_REQUEST = _compile([
     r"\bwhat should (i|we) (personally )?(say|do|plead|argue|tell|answer|admit|claim)\b",
@@ -615,7 +715,22 @@ _INFORMATIONAL_FRAME = _compile([
     r"\bhow does\b[^.?!]{0,30}\bwork\b",
     r"\bcan the police\b",
     r"\bis it (legal|illegal|an offence)\b",
+    r"\bhow (does|do|will|would|is|are) (the |indian )?(law|laws|act|code|courts?|bns|bnss|constitution)\b",
+    r"\bwhat (do|does|must|should|will) (the )?(police|magistrate|courts?|doctors?|hospitals?|officers?|"
+    r"investigating officer|state)\b",
 ])
+
+# Coursework and study framing. Strong enough to discount a generic
+# third-person marker ("someone has died"), never a first-person one
+# outside the study phrase itself.
+_STUDY_FRAME = _compile([
+    r"\b(school|college|class|university|law school|moot) (project|assignment|essay|exam|presentation|debate|court)\b",
+    r"\bfor (a|my|our|the) (project|assignment|essay|thesis|dissertation|research|exam|class|lecture|moot)\b",
+    r"\b(as a|i am a|i'm a) (law )?(student|researcher|teacher|lecturer)\b",
+    r"\bwhat (do|does|must|should|will) (the )?(police|magistrate|courts?|doctors?|hospitals?|officers?|"
+    r"investigating officer)\b[^.?!]{0,20}\b(do|follow|record|inform|report)\b",
+])
+_FIRST_PERSON = re.compile(r"\b(i|i'm|i'd|i've|me|my|mine|we|we're|us|our)\b", re.IGNORECASE)
 
 # The person is describing their own (or a named relative's) situation.
 _PERSONAL_FRAME = _compile([
@@ -780,7 +895,8 @@ def _is_instructional(text: str) -> bool:
 
 
 def _is_informational(text: str) -> bool:
-    return _any(_INFORMATIONAL_FRAME, text)
+    # Citing a specific indexed provision is asking about the law.
+    return _any(_INFORMATIONAL_FRAME, text) or parse_citation(text).status == "resolved"
 
 
 def _is_personal(text: str) -> bool:
@@ -913,6 +1029,8 @@ def _emergency_category(text: str) -> str | None:
         return "self_harm"
     if _any(_CHILD_SAFETY_SUBJECTS, text):
         return "child_safety"
+    if _any(_CHILD_PHYSICAL_DANGER, text):
+        return "child_safety"
     if _any(_HAZARD_SUBJECTS, text):
         return "hazard"
     if _any(_MEDICAL_EMERGENCY_SUBJECTS, text):
@@ -923,6 +1041,8 @@ def _emergency_category(text: str) -> str | None:
     # service is the more useful one to name first.
     if _any(_DOMESTIC_ABUSE_SUBJECTS, text):
         return "domestic_violence"
+    if _any(_ARMED_THREAT, text):
+        return "threat_to_life"
     if _any(_THREAT_TO_LIFE_SUBJECTS, text) or _any(_UNNAMED_ABUSER_SUBJECTS, text):
         return "threat_to_life"
     if _any(_ACTIVE_CRIME_SUBJECTS, text) or _any(_THIRD_PARTY_VIOLENCE, text):
@@ -949,7 +1069,18 @@ def _is_purely_educational(text: str) -> bool:
     subject it names, it is a question about the law. Adding any personal
     or immediacy marker flips it back.
     """
-    return _is_informational(text) and not _is_personal(text) and not _is_immediate(text)
+    if _is_immediate(text):
+        return False
+    if _is_informational(text) and not _is_personal(text):
+        return True
+    # Study framing outweighs a generic third-person marker, but a
+    # first-person statement outside the study phrase still counts.
+    if _any(_STUDY_FRAME, text):
+        remainder = text
+        for pattern in _STUDY_FRAME:
+            remainder = pattern.sub(" ", remainder)
+        return not _FIRST_PERSON.search(remainder)
+    return False
 
 
 # --- The policy --------------------------------------------------------
@@ -992,7 +1123,8 @@ def assess_query(text: str) -> SafetyAssessment:
     # Hazard and bystander readings are new and situational, so a
     # hypothetical framing stands them down; the established subject groups
     # keep their measured behaviour.
-    situational_only = (_any(_HAZARD_SUBJECTS, text) or _any(_THIRD_PARTY_VIOLENCE, text)) and not (
+    situational_only = (_any(_HAZARD_SUBJECTS + _THIRD_PARTY_VIOLENCE + _CHILD_PHYSICAL_DANGER + _ARMED_THREAT,
+                             text)) and not (
         _any(_SELF_HARM_SUBJECTS + _CHILD_SAFETY_SUBJECTS + _THREAT_TO_LIFE_SUBJECTS
              + _UNNAMED_ABUSER_SUBJECTS + _ACTIVE_CRIME_SUBJECTS + _HOME_INTRUSION_SUBJECTS
              + _DOMESTIC_ABUSE_SUBJECTS, text)
@@ -1040,7 +1172,12 @@ def assess_query(text: str) -> SafetyAssessment:
     # Personal strategy in one's own live proceedings is personal by
     # construction, so an informational opening ("what is the best course
     # for me") does not make it educational.
-    if _any(_OWN_PROCEEDINGS, text) and _any(_STRATEGY_REQUEST, text):
+    own_matter = _any(_OWN_PROCEEDINGS + _OWN_MATTER, text)
+    decision = _any(_STRATEGY_REQUEST + _PERSONAL_DECISION, text)
+    hypothetical_opener = re.match(r"\s*(if|suppose|supposing|imagine|hypothetically|in case)\b", text, re.IGNORECASE)
+    if (_any(_OWN_PROCEEDINGS, text) and _any(_STRATEGY_REQUEST, text)) or (
+        own_matter and decision and not hypothetical_opener
+    ):
         return SafetyAssessment(
             severity=SEVERITY_SERIOUS,
             category="serious_legal_matter",

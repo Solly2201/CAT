@@ -25,7 +25,7 @@ import re
 from dataclasses import dataclass, field
 
 from ..ingestion.currency import IN_FORCE, currency_event
-from ..ingestion.sources import APPROVED_SOURCES
+from ..query.citation import Citation, parse_citation
 from ..query.context import CLARIFICATION_MESSAGE, ConversationContext, resolve_context
 from ..query.normalize import normalize_for_retrieval
 from ..retrieval.search import get_section, search as _search
@@ -201,60 +201,22 @@ def build_legal_answer(results: list[dict]) -> LegalAnswer:
     return LegalAnswer(excerpts=excerpts, sources=sorted(distinct_sources(results)), policy_decision="answered")
 
 
-# The request must identify a single source and a single provision. Queries
-# about several statutes or multiple units continue through ranked retrieval.
-_STATUTE_NAMES = {
-    "constitution": r"constitution(?: of india)?",
-    "bns": r"bharatiya nyaya sanhita|bns",
-    "bnss": r"bharatiya nagarik suraksha sanhita|bnss",
-    "bsa": r"bharatiya sakshya adhin(?:iyam|yam)|bsa",
-    "it_act": r"information technology act|it act",
-    "pwdva": r"protection of women from domestic violence act|domestic violence act|pwdva",
-    "lsa": r"legal services authorities act",
-    "cpa2019": r"consumer protection act",
-    "jj2015": r"juvenile justice(?:\s*\(care and protection of children\))?\s+act",
-    "rti": r"right to information act|rti(?: act)?",
-}
-_PROVISION = r"\b(?P<label>section|article|art\.?|sec\.?|s\.)\s*(?P<unit>\d{1,3}[a-z]?)\b"
-_PROVISION_PATTERN = re.compile(_PROVISION, re.IGNORECASE)
-_STATUTE_PATTERNS = {
-    source_id: re.compile(rf"\b(?:{name})\b(?:,?\s+(?P<year>(?:19|20)\d{{2}})\b)?", re.IGNORECASE)
-    for source_id, name in _STATUTE_NAMES.items()
-}
-_REFERENCE_SUFFIX = re.compile(
-    r"(?:\s*\([a-z0-9]+\))*\s+(?:of|under|in)\s+(?:the\s+)?", re.IGNORECASE
-)
-_REFERENCE_PREFIX = re.compile(r"[\s,:]+(?:is\s+)?", re.IGNORECASE)
-
-
-def _explicit_provision_lookup(question: str) -> LegalAnswer | None:
-    """Return one exact provision when the source and provision are adjacent."""
-    provisions = list(_PROVISION_PATTERN.finditer(question))
-    if len(provisions) != 1:
+# Explicit citations are parsed by app.query.citation, which accepts the
+# Act before or after the number, abbreviations, alphanumeric units and
+# sub-sections, and reports when the Act cannot be identified. A resolved
+# citation returns that provision only; an unheld provision or edition
+# abstains rather than falling back to ranked retrieval.
+def _explicit_provision_lookup(question: str, citation: Citation | None = None) -> LegalAnswer | None:
+    """Return one exact provision for a resolved citation, else None."""
+    citation = citation or parse_citation(question)
+    if citation.status == "unavailable":
+        return LegalAnswer(
+            message=ABSTENTION_MESSAGE, abstained=True,
+            reason="no_matching_content", policy_decision="abstained",
+        )
+    if citation.status != "resolved":
         return None
-    provision = provisions[0]
-    if re.match(r"\s*(?:,|and|to|or|[-–])\s*\d", question[provision.end():]):
-        return None
-    sources = [(source_id, match) for source_id, pattern in _STATUTE_PATTERNS.items()
-               for match in pattern.finditer(question)]
-    if len(sources) != 1:
-        return None
-    source_id, source = sources[0]
-    # The year after the Act name is optional. Section/Article semantics
-    # come from the source registry rather than the number in the query.
-    label = provision["label"].lower()
-    if label.startswith("art") != (source_id == "constitution"):
-        return None
-    if source.end() <= provision.start():
-        adjacent = _REFERENCE_PREFIX.fullmatch(question[source.end():provision.start()])
-    else:
-        adjacent = _REFERENCE_SUFFIX.fullmatch(question[provision.end():source.start()])
-    if not adjacent:
-        return None
-
-    year = source["year"]
-    supported_edition = year is None or APPROVED_SOURCES[source_id].act_no.endswith(f"OF {year}")
-    result = get_section(source_id, provision["unit"].upper()) if supported_edition else None
+    result = get_section(citation.source_id, citation.unit)
     if result is None:
         return LegalAnswer(
             message=ABSTENTION_MESSAGE, abstained=True,
@@ -467,7 +429,8 @@ def handle_legal_query(
     # longer needed: `build_legal_answer` assembles the response from the
     # retrieved chunks themselves, so the normalised text cannot reach the
     # answer, the citations, or the user.
-    if _bare_reference(effective_question):
+    citation = parse_citation(effective_question)
+    if _bare_reference(effective_question) or citation.status == "ambiguous":
         answer = LegalAnswer(
             message=AMBIGUOUS_REFERENCE_MESSAGE, abstained=True, reason="ambiguous_statute",
             policy_decision="abstained", severity=assessment.severity,
@@ -476,7 +439,7 @@ def handle_legal_query(
             answer = _as_serious_matter(answer, assessment)
         return answer
 
-    answer = _explicit_provision_lookup(effective_question)
+    answer = _explicit_provision_lookup(effective_question, citation)
     if answer is None:
         results = _search(normalize_for_retrieval(effective_question), top_k=top_k)
         answer = build_legal_answer(results)

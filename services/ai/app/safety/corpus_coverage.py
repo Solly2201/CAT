@@ -551,12 +551,45 @@ def _names_unindexed_act(text: str) -> bool:
     return False
 
 
+# Post-confirmation revision. The first confirmation set accepted a
+# municipal building-permit question (C159) from Constitution Articles
+# 243Q and 243R, which the corpus revision added: those Articles
+# constitute municipalities but say nothing on permits, which are granted
+# under State municipal and town-planning law. Local permissions and land
+# records are therefore State or local law whenever no indexed statute is
+# named; "What powers do municipalities have under the Constitution?"
+# still reaches Part IXA.
+_LOCAL_PERMISSION = re.compile(
+    r"\b(building (permit|permission|plan|licen[cs]e|approval|sanction)s?|occupancy certificate|completion certificate|"
+    r"trade licen[cs]e|shop(s)? and establishments?|"
+    r"(land|property) (mutation|records?)|mutation (of|entry|in)|khata|patta|jamabandi|7/12 extract|"
+    r"(municipal|municipality|corporation|panchayat|nagar (palika|nigam)|civic body|local body|development authority)"
+    r"\b[^.?!]{0,60}\b(permit|permission|licen[cs]e|approval|sanction|noc|certificate|registration|mutation)s?)\b",
+    re.IGNORECASE,
+)
+# Common civil and regulatory subjects that no indexed Act governs, again
+# only when no indexed statute is named. Phrase-level, as everywhere in
+# this module.
+_UNINDEXED_SUBJECT = re.compile(
+    r"\b(independent directors?|board of directors|private limited company|incorporat\w* (a|an|my|our) "
+    r"(company|llp|firm)|shareholders?'? (agreement|meeting|rights)|"
+    r"patent(s|ed|ing)?|copyright (registration|infringement|office)|register (a |my |our )?copyright|"
+    r"enrol\w* (as an? |with the )?(advocate|lawyer)|bar council (enrol\w*|registration|exam|membership)|"
+    r"limitation (period )?(for|to file|for filing) (a )?(civil |money |recovery |property |title |partition )?suits?|"
+    r"(christian|muslim|parsi|sikh) (marriage|divorce|succession|inheritance)|nikah|"
+    r"(register|registering|registration of) (a |our |my )?marriage)\b",
+    re.IGNORECASE,
+)
+
+
 def classify_scope_gap(text: str) -> str | None:
     """Return a scope category for a question the corpus cannot hold, or None."""
     if _INDEXED_STATUTE.search(text):
         return None
-    if _SUB_NATIONAL.search(text):
+    if _SUB_NATIONAL.search(text) or _LOCAL_PERMISSION.search(text):
         return "state_or_local_law"
+    if _UNINDEXED_SUBJECT.search(text):
+        return "unindexed_subject"
     if _names_unindexed_act(text):
         return "unindexed_named_statute"
     if _SUBORDINATE_REQUEST.search(text):

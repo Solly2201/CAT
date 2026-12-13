@@ -33,6 +33,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from .citation import parse_citation
+
 # Openers that mark a message as depending on what came before. Matched
 # at the start of the (lowercased, trimmed) message only: "what if I am
 # arrested?" mid-sentence is not a follow-up marker.
@@ -173,6 +175,10 @@ def is_follow_up(question: str) -> bool:
     if not stripped:
         return False
     lowered = stripped.lower()
+    # A citation that resolves to one indexed provision is self-contained:
+    # "IT Act section 69B" is not a follow-up, though "it" reads as a pronoun.
+    if parse_citation(stripped).status == "resolved":
+        return False
     if _ANAPHORA_ONLY.match(lowered):
         return True
     # 5. A reference that only resolves against earlier discourse.
