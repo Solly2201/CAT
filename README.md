@@ -12,10 +12,11 @@ advice or legal representation. For real-world legal implications,
 contact a qualified legal adviser. In an immediate emergency, call
 **112**.
 
-> **Status: FROZEN at `c24eda2` (M13).** M10-M13 are complete. This
-> README describes the final system. `docs/PROJECT_STATE.md` is the
-> authoritative current-state document and also carries the full
-> milestone history.
+> **Journal release.** [`40e54a5`](https://github.com/Solly2201/CAT/tree/40e54a553d031b3663a01af9331b342babc7ae64)
+> is the evaluated journal implementation (1,840 chunks, ten sources).
+> M13 commit `c24eda2` and the [1,832-chunk conference snapshot](https://github.com/Solly2201/CAT/tree/9cae4c9a94e63d52de33591a9fb2d19cc80e0b2a)
+> are historical research references. See [project state](docs/PROJECT_STATE.md)
+> for revision boundaries.
 >
 > *Naming note:* the product is **CAT**. The npm workspace scope
 > (`@cap/web`, `@cap/api`, `@cap/contracts`), the FastAPI service title

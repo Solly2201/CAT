@@ -1,14 +1,19 @@
 # Citizen Assistance Technology (CAT) — Project State
 
-**This is the authoritative current-state document for CAT.**
+## Journal release
 
-> **CAT IS FROZEN** at commit `c24eda2`. M10, M11, M12 and M13 are
-> complete. Part A below describes the final frozen system and is
-> authoritative. Part B preserves the milestone-by-milestone history,
-> including superseded numbers, clearly labelled as historical.
->
-> Read Part A before touching anything. Where the two parts disagree,
-> Part A wins.
+The [evaluated journal revision `40e54a5`](https://github.com/Solly2201/CAT/tree/40e54a553d031b3663a01af9331b342babc7ae64)
+uses 1,840 chunks from ten sources and the same promoted `m12_run2`
+seed-42 encoder and hybrid configuration. It replaces the RTI input
+with the dated India Code consolidation, repairs Constitution Articles
+17 and 21A, and restores independently cited IT Act Sections 43 and
+43A. Single, unambiguous provision references can use exact lookup after
+screening. The revision also tightens selected rules and local deployment
+defaults. For provenance and scope see [Legal Sources](LEGAL_SOURCES.md).
+
+The remaining sections retain the historical M13 and ICCSDI settings
+and results, including the 1,827- and 1,832-chunk snapshots. Those
+settings and results are scoped to their recorded revisions.
 
 ## Source of truth
 

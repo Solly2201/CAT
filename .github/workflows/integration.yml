@@ -49,9 +49,19 @@ jobs:
 
       - name: Build index from the checked-out corpus
         run: |
-          docker compose run --rm --no-deps --user "$(id -u):$(id -g)" \
-            -v "$PWD/services/ai/data:/app/data:rw" \
-            -v "$PWD/services/ai/scripts:/app/scripts:ro" \
+          # Replace the read-only data mount for this build step only.
+          # The subsequent runtime uses the unchanged base Compose file.
+          override=$(mktemp --suffix=.yml)
+          trap 'rm -f "$override"' EXIT
+          cat > "$override" <<'YAML'
+          services:
+            ai:
+              volumes:
+                - ./services/ai/data:/app/data:rw
+                - ./services/ai/scripts:/app/scripts:ro
+          YAML
+          docker compose -f docker-compose.yml -f "$override" run \
+            --rm --no-deps --user "$(id -u):$(id -g)" \
             --entrypoint python ai scripts/ingest_corpus.py
 
       # build_index() degrades to lexical-only rather than failing when
