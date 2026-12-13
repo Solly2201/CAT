@@ -1,4 +1,5 @@
 import pino from "pino";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { env } from "../config/env.js";
 
 /**
@@ -29,3 +30,20 @@ export const logger = pino({
   redact: redactOptions,
   base: { service: "cap-api" }
 });
+
+// The request serializer and completion message each receive the URL.
+// Keep query strings out of both, including on malformed and failed requests.
+const requestPath = (url: string | undefined): string => url?.split("?", 1)[0] ?? "";
+
+export const requestLoggingOptions = {
+  serializers: {
+    req: (request: { id?: string | number; method?: string; url?: string }) => ({
+      id: request.id,
+      method: request.method,
+      path: requestPath(request.url)
+    })
+  },
+  customSuccessMessage: (request: IncomingMessage, response: ServerResponse) =>
+    `${request.method} ${requestPath(request.url)} ${response.statusCode}`,
+  customProps: (request: IncomingMessage) => ({ route: requestPath(request.url) })
+};

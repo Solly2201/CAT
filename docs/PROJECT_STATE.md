@@ -2,7 +2,23 @@
 
 ## Journal release
 
-The [evaluated journal revision `40e54a5`](https://github.com/Solly2201/CAT/tree/40e54a553d031b3663a01af9331b342babc7ae64)
+**December 2026 final revision.** The final journal implementation uses
+1,943 chunks from ten sources with the unchanged `m12_run2` encoder and
+hybrid configuration. It re-ingests the Constitution (consolidation as on
+10 September 2026) and the Consumer Protection Act (as on 1 September 2026),
+adds a provision-level statutory currency register, and generalises the
+deterministic safety and scope rules (physical hazards and bystander
+emergencies, personal-strategy adviser routing, discourse-dependent
+follow-ups, bare section numbers, State and local law, unindexed named Acts,
+subordinate legislation). The legal path remains retrieval-only with no
+language model. The AI service runs with Uvicorn's access log disabled
+because corpus search query strings carry citizen text, and the API request
+log records only request id, method and path. The 233-probe stress set was
+used for development; a separately frozen 260-probe confirmation set was run
+once on the release and final implementations. See
+[Legal Sources](LEGAL_SOURCES.md).
+
+The previous [evaluated journal revision `40e54a5`](https://github.com/Solly2201/CAT/tree/40e54a553d031b3663a01af9331b342babc7ae64)
 uses 1,840 chunks from ten sources and the same promoted `m12_run2`
 seed-42 encoder and hybrid configuration. It replaces the RTI input
 with the dated India Code consolidation, repairs Constitution Articles

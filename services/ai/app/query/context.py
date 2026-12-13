@@ -96,6 +96,28 @@ _FRAGMENT_LEADS = frozenset("and or but as at in on with without for after befor
 
 _TOKEN = re.compile(r"[a-z0-9']+")
 
+# A reference that only resolves against earlier discourse: "those
+# rules", "the previous section", "that earlier clause", "the same
+# limit", "the area we discussed". Added after a stress set showed
+# longer follow-ups ("Which of those rules should I read next?") read as
+# standalone questions and answered from unrelated provisions. The noun
+# list is deliberately discourse vocabulary: "the same offence" or "the
+# same person" are ordinary legal questions and are not matched.
+_DISCOURSE_REFERENCE = re.compile(
+    r"\b(?:(?:those|these)(?: two| three| other)?|that (?:earlier|previous|other|first|second|last)|"
+    r"the (?:previous|earlier|above|latter|former|later|other|second|third|next|last|first)|the same)\s+"
+    r"(?:rules?|provisions?|sections?|clauses?|subsections?|articles?|limits?|requirements?|dates?|"
+    r"exceptions?|definitions?|conditions?|ones?|results?|answers?|points?|options?|events?|steps?|"
+    r"time|deadline|period|case|example|excerpt)\b"
+    r"|\b(?:we|you) (?:just )?(?:discussed|mentioned|talked about|said|showed|quoted|cited)\b"
+    r"|\bsubsection \w+ (?:say|mean|cover)s? here\b|\bsay here\b|\bthe one (?:you|we|that you)\b",
+    re.IGNORECASE,
+)
+# A named statute or an explicit provision with its Act makes a question
+# self-contained whatever pro-forms it uses.
+_SELF_ANCHORED = re.compile(
+    r"\b(constitution|sanhita|adhiniyam|bns|bnss|bsa|act|ipc|crpc|code)\b", re.IGNORECASE)
+
 
 @dataclass(frozen=True)
 class ConversationContext:
@@ -131,7 +153,7 @@ def _opens_as_follow_up(text: str) -> bool:
 
 
 def is_follow_up(question: str) -> bool:
-    """Follow-up-shaped, by four deterministic signals:
+    """Follow-up-shaped, by five deterministic signals:
 
     1. Nothing but anaphora ("what about this?").
     2. A dependent opener whose message contributes little content of its
@@ -143,12 +165,18 @@ def is_follow_up(question: str) -> bool:
        ("and at night?", "without a warrant?").
     4. A short content-poor message whose only subject is a third-person
        pro-form ("how long do they have?").
+    5. A reference that only resolves against earlier discourse ("those
+       rules", "the previous section", "the area we discussed"), unless
+       the message names a statute.
     """
     stripped = question.strip()
     if not stripped:
         return False
     lowered = stripped.lower()
     if _ANAPHORA_ONLY.match(lowered):
+        return True
+    # 5. A reference that only resolves against earlier discourse.
+    if _DISCOURSE_REFERENCE.search(stripped) and not _SELF_ANCHORED.search(stripped):
         return True
 
     tokens = _TOKEN.findall(lowered)

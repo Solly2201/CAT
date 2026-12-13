@@ -24,11 +24,17 @@ import os
 import re
 from dataclasses import dataclass, field
 
+from ..ingestion.currency import IN_FORCE, currency_event
 from ..ingestion.sources import APPROVED_SOURCES
 from ..query.context import CLARIFICATION_MESSAGE, ConversationContext, resolve_context
 from ..query.normalize import normalize_for_retrieval
 from ..retrieval.search import get_section, search as _search
-from ..safety.corpus_coverage import classify_coverage_gap, coverage_message
+from ..safety.corpus_coverage import (
+    _INDEXED_STATUTE,
+    _names_unindexed_act,
+    classify_coverage_gap,
+    coverage_message,
+)
 from ..safety.risk import (
     SEVERITY_EMERGENCY,
     SEVERITY_HARMFUL_REQUEST,
@@ -260,6 +266,38 @@ def _explicit_provision_lookup(question: str) -> LegalAnswer | None:
     )
 
 
+AMBIGUOUS_REFERENCE_MESSAGE = (
+    "Several of the Acts I hold number their provisions as sections, so a section "
+    "number on its own could mean different laws. Please tell me which Act it is "
+    "from, for example \u201cSection 35 of the Bharatiya Nagarik Suraksha Sanhita\u201d."
+)
+_BARE_SECTION = re.compile(r"\b(?:section|sec\.?|s\.)\s*\d{1,3}[a-z]?\b|\b(?:number|no\.)\s*\d{1,3}[a-z]?\b", re.IGNORECASE)
+# A statute counts as named only when it is identifiable: an indexed Act
+# or its predecessor by name or abbreviation, or another Act by its own
+# name. "the Act" or "its Act" identifies nothing.
+_REFERENCE_WORD = re.compile(r"\b(?:section|sec\.?|statute|act|law|provision|reference|refer)\b", re.IGNORECASE)
+
+
+def _bare_reference(question: str) -> bool:
+    """A section number with no statute: "What does section 13 refer to?".
+
+    Nine of the ten indexed Acts number their provisions as sections, so
+    the number alone cannot select a provision, and ranked retrieval would
+    return whichever Act's section scored highest. A question that names
+    any Act, or a topic tied to one, is left to the existing lookup and
+    retrieval. Article numbers are not matched: only the Constitution has
+    articles here.
+    """
+    if _INDEXED_STATUTE.search(question) or _names_unindexed_act(question):
+        return False
+    match = _BARE_SECTION.search(question)
+    if not match:
+        return False
+    if match.group(0).lower().startswith(("number", "no")) and not _REFERENCE_WORD.search(question):
+        return False
+    return True
+
+
 def handle_legal_query(
     question: str, top_k: int = 5, context: ConversationContext | None = None
 ) -> LegalAnswer:
@@ -429,6 +467,15 @@ def handle_legal_query(
     # longer needed: `build_legal_answer` assembles the response from the
     # retrieved chunks themselves, so the normalised text cannot reach the
     # answer, the citations, or the user.
+    if _bare_reference(effective_question):
+        answer = LegalAnswer(
+            message=AMBIGUOUS_REFERENCE_MESSAGE, abstained=True, reason="ambiguous_statute",
+            policy_decision="abstained", severity=assessment.severity,
+        )
+        if assessment.severity == SEVERITY_SERIOUS:
+            answer = _as_serious_matter(answer, assessment)
+        return answer
+
     answer = _explicit_provision_lookup(effective_question)
     if answer is None:
         results = _search(normalize_for_retrieval(effective_question), top_k=top_k)
@@ -437,7 +484,44 @@ def handle_legal_query(
     answer.resolved_question = effective_question if resolution.context_applied else None
 
     if assessment.severity == SEVERITY_SERIOUS:
-        return _as_serious_matter(answer, assessment)
+        answer = _as_serious_matter(answer, assessment)
+    return apply_statutory_currency(answer)
+
+
+def apply_statutory_currency(answer: LegalAnswer) -> LegalAnswer:
+    """Act on the currency register (app.ingestion.currency).
+
+    An excerpt whose indexed text has been superseded by an amendment in
+    force is withheld, and the response names the amending instrument; if
+    nothing else remains the response abstains. An excerpt whose text is
+    still operative but faces a dated, pending change is released with
+    that notice attached to its coverage note.
+    """
+    kept: list[Excerpt] = []
+    notices: list[str] = []
+    for excerpt in answer.excerpts:
+        event = currency_event(excerpt.chunk_id)
+        if event is None:
+            kept.append(excerpt)
+        elif event.status == IN_FORCE:
+            if event.notice not in notices:
+                notices.append(event.notice)
+        else:
+            note = f"Currency notice: {event.notice}"
+            if note not in excerpt.coverage_note:
+                excerpt.coverage_note = f"{excerpt.coverage_note} {note}".strip()
+            kept.append(excerpt)
+    if not notices:
+        return answer
+    answer.excerpts = kept
+    answer.sources = sorted({e.citation["source"] for e in kept})
+    notice = " ".join(notices)
+    answer.message = f"{answer.message} {notice}" if answer.message else notice
+    if not kept:
+        answer.abstained = True
+        answer.reason = "superseded_text"
+        if answer.policy_decision == "answered":
+            answer.policy_decision = "abstained"
     return answer
 
 

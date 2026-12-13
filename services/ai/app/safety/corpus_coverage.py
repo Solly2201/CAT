@@ -470,6 +470,100 @@ def coverage_message(category: str) -> str:
     return NOT_IN_CORPUS_MESSAGE
 
 
+# ---------------------------------------------------------------------
+# Scope rules. The curated categories above each answer one measured
+# failure. The three rules below instead encode what the corpus is: ten
+# central Acts, as enacted or consolidated -- no State or municipal law,
+# no subordinate rules or regulations, and no other Act. They were added
+# after a 233-probe stress set showed 13 confident releases on
+# regulatory questions outside that scope, each answered from whichever
+# indexed provision shared vocabulary with it.
+#
+# All three stand down when the query names an indexed statute (or the
+# repealed code it replaced, which the query layer maps to its
+# successor), so "JJ Act rules for a CCL" and "CrPC rules for taking
+# bail" still reach retrieval.
+# ---------------------------------------------------------------------
+_INDEXED_STATUTE = re.compile(
+    r"\b(constitution|constitutional|article|bharatiya|sanhita|adhiniyam|bns|bnss|bsa|"
+    r"information technology|it act|cyber|domestic violence|pwdva|dv act|legal services|lsa|"
+    r"legal aid|consumer|cpa|juvenile|jj act|right to information|rti|"
+    r"penal code|ipc|criminal procedure|crpc|cr\.?p\.?c|evidence act)\b",
+    re.IGNORECASE,
+)
+
+_STATES_AND_PLACES = (
+    r"andhra pradesh|arunachal|assam|bihar|chhattisgarh|goa|gujarat|haryana|himachal|jharkhand|"
+    r"karnataka|kerala|madhya pradesh|maharashtra|manipur|meghalaya|mizoram|nagaland|odisha|orissa|"
+    r"punjab|rajasthan|sikkim|tamil nadu|telangana|tripura|uttar pradesh|uttarakhand|west bengal|"
+    r"puducherry|pondicherry|chandigarh|ladakh|lakshadweep|andaman|dadra|daman|"
+    r"mumbai|pune|nagpur|thane|surat|ahmedabad|vadodara|bengaluru|bangalore|mysuru|mysore|chennai|"
+    r"coimbatore|madurai|hyderabad|kolkata|howrah|lucknow|kanpur|varanasi|jaipur|jodhpur|indore|"
+    r"bhopal|patna|ranchi|bhubaneswar|guwahati|kochi|cochin|thiruvananthapuram|trivandrum|"
+    r"visakhapatnam|vijayawada|nashik|noida|gurugram|gurgaon|ludhiana|amritsar|dehradun|shimla|"
+    r"srinagar|jammu|panaji|raipur|agra|meerut|ghaziabad|faridabad"
+)
+_LOCAL_INSTRUMENT = (
+    r"\b(rules?|regulations?|bye?-?laws?|fees?|cess|licen[cs]es?|licen[cs]ing|permits?|"
+    r"stamp duty|excise|municipal|corporation tax|property tax|state (law|act|rule)s?)\b"
+)
+_SUB_NATIONAL = re.compile(
+    rf"(\b({_STATES_AND_PLACES})\b[^.?!]{{0,80}}{_LOCAL_INSTRUMENT}|"
+    rf"{_LOCAL_INSTRUMENT}[^.?!]{{0,80}}\b({_STATES_AND_PLACES})\b|"
+    r"\b(state|municipal|district|panchayat|local body) (rule|regulation|bye?-?law|excise|cess)s?\b)",
+    re.IGNORECASE,
+)
+
+# "the Competition Act", "a Forest Conservation Act", "the Factories Act,
+# 1948". The name is the run of words before "Act"; generic words alone
+# ("which act", "this act", "an act of a child") are not a name.
+_NAMED_ACT = re.compile(r"\b((?:[a-z][a-z'()-]*\s+){1,5})(act|ordinance)\b(?!\s+of\s+(a|an|the|any|such)\b)",
+                        re.IGNORECASE)
+_GENERIC_NAME_WORDS = frozenset(
+    """the a an which what whose this that these those any some each every same such other another
+    relevant applicable particular specific central state new old main general special existing
+    current official governing my our your his her their its under of in by for to with on as at
+    and or law legal criminal civil indian india's central's parliament's an unlawful wrongful
+    illegal lawful overt guilty rash negligent deliberate intentional single same first last
+    whole entire is was be being been did does do can could would should may might will shall
+    child person accused offender someone somebody government police public servant""".split()
+)
+
+_SUBORDINATE_REQUEST = re.compile(
+    r"\b(which|what)\s+(official\s+|statutory\s+|government\s+|district\s+|specific\s+)?"
+    r"(rule|regulation|bye?-?law|notification|circular|guideline)s?\b[^.?!]{0,20}"
+    r"\b(govern|governs|determines?|sets?|says?|requires?|regulates?|controls?|gives?|applies|apply|covers?)\b",
+    re.IGNORECASE,
+)
+
+
+def _names_unindexed_act(text: str) -> bool:
+    for m in _NAMED_ACT.finditer(text):
+        words = [w.strip("'()").lower() for w in m.group(1).split()]
+        # Only the words immediately before "Act" form its name.
+        name: list[str] = []
+        for word in reversed(words):
+            if word in _GENERIC_NAME_WORDS:
+                break
+            name.insert(0, word)
+        if name and not _INDEXED_STATUTE.search(" ".join(name) + " " + m.group(2)):
+            return True
+    return False
+
+
+def classify_scope_gap(text: str) -> str | None:
+    """Return a scope category for a question the corpus cannot hold, or None."""
+    if _INDEXED_STATUTE.search(text):
+        return None
+    if _SUB_NATIONAL.search(text):
+        return "state_or_local_law"
+    if _names_unindexed_act(text):
+        return "unindexed_named_statute"
+    if _SUBORDINATE_REQUEST.search(text):
+        return "subordinate_legislation"
+    return None
+
+
 def classify_coverage_gap(text: str) -> str | None:
     """Return the matched un-ingested-subject category, or None.
 
@@ -485,4 +579,4 @@ def classify_coverage_gap(text: str) -> str | None:
             continue
         if all(p.search(text) for p in required):
             return category
-    return None
+    return classify_scope_gap(text)

@@ -211,7 +211,67 @@ def apply_section_splits(
     return chunks
 
 
+# Consolidated Legislative Department edition: "17. Abolition of
+# Untouchability.—..." with the title inline, and amended articles
+# opened by their amendment marker, e.g. "3[81. Composition ...". A
+# leading "[" marks an omitted article ("[329A. ...—Omitted.]").
+_TITLED_ARTICLE_HEADER = re.compile(
+    r"(?m)^[ \t]*(?P<marker>[\uf02a*]*\d{0,2}\*?\[)?(?P<omitted>\[)?(?P<unit>\d{1,3}[A-Z]{0,2})\.\s+"
+    r"(?=[A-Z\u201c\[(*]|\d{1,2}\[)"
+)
+# What follows the title of an article the edition records as removed.
+_OMITTED_BODY = re.compile(r"^\s*(?:Omitted|Rep\.)\b")
+_TITLE_END = re.compile(r"\s*\.?\s*[\u2014\u2013\u23af-]{1,2}\s*")
+
+
+def chunk_constitution_titled(
+    source_id: str,
+    text: str,
+    start_marker: str = "PART I",
+    end_marker: str = "",
+) -> list[Chunk]:
+    """One chunk per article of a consolidated edition, with its title.
+
+    The title is the text between the article number and the first dash
+    ("Abolition of Untouchability"), read from the source rather than a
+    curated table. Articles the edition records as omitted are skipped:
+    they carry no operative text to cite.
+    """
+    idx = text.find(start_marker)
+    body = text[idx:] if idx != -1 else text
+    if end_marker:
+        end = body.find(end_marker)
+        if end != -1:
+            body = body[:end]
+    matches = list(_TITLED_ARTICLE_HEADER.finditer(body))
+    chunks: list[Chunk] = []
+    for i, m in enumerate(matches):
+        content_end = matches[i + 1].start() if i + 1 < len(matches) else len(body)
+        # The next article's amendment marker ("1[") belongs to it, not here.
+        content = re.sub(r"\s*[\uf02a*]*\d{0,2}\*?\[$", "", body[m.start():content_end].strip())
+        rest = body[m.end():content_end]
+        dash = _TITLE_END.search(rest[:400])
+        if m["omitted"] or (dash and _OMITTED_BODY.match(rest[dash.end():])):
+            continue
+        title = rest[:dash.start()].strip() if dash else ""
+        # A title opened by an amendment marker: "4[Reservation of seats ...]"
+        title = re.sub(r"^\d{1,2}\[|\]$", "", title).strip()
+        if len(title) > 300 or title.startswith("("):
+            title = ""
+        chunks.append(
+            Chunk(
+                chunk_id=f"{source_id}:{m['unit']}",
+                source_id=source_id,
+                unit_number=m["unit"],
+                title=title,
+                text=content,
+            )
+        )
+    return chunks
+
+
 CHUNKERS = {
+    "constitution_titled": chunk_constitution_titled,
     "sanhita": chunk_sanhita,
     "constitution": chunk_constitution,
 }

@@ -331,3 +331,74 @@ def extract_gazette_titles(pdf_path: str, start_marker: str = "BE it enacted") -
         if title and re.search(r"[A-Za-z]{3,}", title):
             cleaned[unit] = title
     return cleaned
+
+
+# --- Consolidated single-column editions (Legislative Department) ------
+# The Legislative Department's consolidated Constitution sets body text
+# at ~14pt, amendment footnotes at ~11pt and the inline amendment
+# markers ("3[81.", "2[or Union territory]") at ~9pt. Font size, not
+# position, is what separates them reliably: footnotes start wherever
+# the body ends on each page, and a plain text-layer extraction
+# interleaves them with the body. Running heads ("15 THE CONSTITUTION
+# OF INDIA", "(Part III.—Fundamental Rights)") sit above the body.
+_CONSOLIDATED_BODY_MIN_SIZE = 12.5  # pt; body text and article headers
+_CONSOLIDATED_MARKER_MAX_SIZE = 10.0  # pt; inline amendment markers
+_CONSOLIDATED_HEAD_MAX_TOP = 100  # pt; running-head band
+_CONSOLIDATED_HEADER_LINE = re.compile(r"^[\uf02a*]*(?:\d{0,2}\*?\[)?\[?\d{1,3}[A-Z]{0,2}\.\s")
+_RUNNING_HEAD = re.compile(
+    r"^(?:\d+\s+)?THE CONSTITUTION OF INDIA(?:\s+\d+)?$|^\(.*\)$|^\d+$"
+)
+
+
+def extract_consolidated_body_text(pdf_path: str) -> str:
+    """Body text of a consolidated edition, without footnotes or running heads.
+
+    Inline amendment markers are kept (as in every other corpus source),
+    attached to the word they precede, so "3[81." stays one token.
+    Deterministic: the same PDF always yields the same text.
+    """
+    import pdfplumber
+
+    pages_out: list[str] = []
+    with pdfplumber.open(pdf_path) as pdf:
+        for page in pdf.pages:
+            words = page.extract_words(extra_attrs=["size"], use_text_flow=False, keep_blank_chars=False)
+            rows: list[list[dict]] = []
+            for word in sorted(words, key=lambda w: (round(w["top"]), w["x0"])):
+                if rows and abs(rows[-1][0]["top"] - word["top"]) <= _ROW_TOLERANCE + 3:
+                    rows[-1].append(word)
+                else:
+                    rows.append([word])
+            lines: list[str] = []
+            for row in rows:
+                row.sort(key=lambda w: w["x0"])
+                if not any(w["size"] >= _CONSOLIDATED_BODY_MIN_SIZE for w in row):
+                    continue  # a footnote line, or a stray marker
+                kept = [w for w in row if w["size"] >= _CONSOLIDATED_BODY_MIN_SIZE
+                        or w["size"] < _CONSOLIDATED_MARKER_MAX_SIZE]
+                parts: list[str] = []
+                for i, w in enumerate(kept):
+                    # A marker attaches to a bracket or ellipsis, never to a
+                    # following number (that would turn "7 31D." into "731D.").
+                    glue = i > 0 and kept[i - 1]["size"] < _CONSOLIDATED_MARKER_MAX_SIZE \
+                        and w["x0"] - kept[i - 1]["x1"] < 1.5 and not w["text"][:1].isdigit()
+                    if glue:
+                        parts[-1] += w["text"]
+                    else:
+                        parts.append(w["text"])
+                line = " ".join(parts).strip()
+                if min(w["top"] for w in row) < _CONSOLIDATED_HEAD_MAX_TOP and _RUNNING_HEAD.match(line):
+                    continue
+                if line.isdigit():
+                    continue  # folio at the foot of the page
+                # A paragraph break before every article-header-shaped line,
+                # so the cleaner never joins "3[81. ..." onto the previous
+                # line. Whitespace only; no text is added or removed.
+                if _CONSOLIDATED_HEADER_LINE.match(line):
+                    lines.append("")
+                lines.append(line)
+            pages_out.append("\n".join(lines))
+    text = "\n\n".join(pages_out).strip()
+    if not text:
+        raise ValueError(f"No extractable body text in {pdf_path}.")
+    return text

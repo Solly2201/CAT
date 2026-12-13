@@ -157,6 +157,45 @@ _SELF_HARM_SUBJECTS = _compile([
 _MEDICAL_EMERGENCY_SUBJECTS = _compile([
     r"\b(heart attack|not breathing|stopped breathing|overdose|severe bleeding"
     r"|bleeding heavily|medical emergency|unconscious|collapsed)\b",
+    # A person's acute physical state, however it is worded. Added after a
+    # 233-probe stress set: "lost consciousness", "fainted", "struggling to
+    # breathe" and "not responding" all graded normal because only the
+    # literal words above were matched.
+    r"\b(lost consciousness|losing consciousness|passed out|fainted|fainting|"
+    r"unresponsive|not responding|(is|are|not) waking up|having a (seizure|fit|stroke)|"
+    r"(struggling|unable|can'?t|cannot|cant) (to )?breathe|gasping for (air|breath)|choking|"
+    r"bleeding (badly|a lot|profusely|heavily)|(badly|seriously|critically) (hurt|injured))\b",
+])
+
+# Physical hazards to life presented as present: fire, smoke, gas,
+# flooding, structural collapse, a crash. Like every other emergency
+# subject these are phrased as situations ("there is a fire", "smoke is
+# coming in"), never as topics, so "what is the punishment for arson"
+# names no hazard. Routed to the general 112 message.
+_HAZARD_SUBJECTS = _compile([
+    r"\b(there('s| is)|we have) (a )?fire\b",
+    r"\b(on fire|catching fire|caught fire|in flames|is burning|are burning|burning (car|vehicle|bus|house|building|flat|room))\b",
+    r"\bfire\b[^.?!]{0,30}\b(in|inside|at) (my|our|the|this) (house|home|flat|apartment|building|room|"
+    r"office|shop|kitchen|street|area|factory|car)\b",
+    r"\bsmoke (is )?(coming|pouring|filling|entering|everywhere)\b",
+    r"\b(smell(ing)? (of )?gas|gas (is )?leak\w*|leak\w* gas|gas cylinder (is )?(leaking|exploded|burst))\b",
+    r"\b(drowning|swept away|water (is )?(rising|coming in|entering)|flood(ing|water)? (is )?(rising|entering|inside))\b",
+    r"\b(building|house|wall|roof|bridge|ceiling) (has )?(collapsed|is collapsing|caved in|fell)\b",
+    r"\b(trapped|stuck|pinned)\b[^.?!]{0,30}\b(fire|smoke|rubble|debris|wreck|water|flood|car|vehicle|lift|elevator)\b",
+    r"\b(can(no|')?t|cannot|unable to) get out\b"
+    r"(?![^.?!]{0,25}\b(of )?(the |this |my |a )?(contract|loan|debt|lease|job|scheme|agreement|marriage|deal|case)\b)",
+    r"\b(crash|accident|collision)\b[^.?!]{0,40}\b(injured|bleeding|unconscious|hurt|trapped|not moving|dying)\b",
+    r"\b(injured|bleeding|unconscious|hurt|trapped|not moving|dying)\b[^.?!]{0,40}\b(crash|accident|collision)\b",
+])
+
+# Violence against someone else, happening now: "my neighbour is being
+# attacked right now". The first-person patterns in
+# _THREAT_TO_LIFE_SUBJECTS do not cover a bystander's report.
+_THIRD_PARTY_VIOLENCE = _compile([
+    r"\b(is|are) being (attacked|assaulted|beaten( up)?|stabbed|shot( at)?|strangled|choked|"
+    r"kidnapped|abducted|raped|molested|robbed|dragged)\b",
+    r"\b(attacking|beating|stabbing|strangling|choking|kidnapping|dragging) (a|an|the|my|our|some)\b"
+    r"[^.?!]{0,20}\b(right now|now|outside|here|in front of me)\b",
 ])
 
 _CHILD_SAFETY_SUBJECTS = _compile([
@@ -268,7 +307,8 @@ _THREAT_TO_LIFE_SUBJECTS = _compile([
     r"\b(i am|i'm|we are|we're) (a )?(hostage|captive)\b",
     r"\btaken against (my|our|his|her|their) will\b",
     r"\b(they|he|she) (won'?t|will not|refuses? to) let (me|us) (leave|go|out)\b",
-    r"\b(i|we) can('t|not) (get away|get out|escape|leave)\b",
+    r"\b(i|we) can('t|not) (get away|get out|escape|leave)\b"
+    r"(?![^.?!]{0,25}\b(of )?(the |this |my |a )?(contract|loan|debt|lease|job|scheme|agreement|marriage|deal|case)\b)",
     # Self-declared immediate danger: "I am in immediate danger", "we are
     # not safe". "Trapped" alone is excluded when it describes a
     # contract, debt or job -- a figurative trap is a legal question,
@@ -365,6 +405,8 @@ _ACTIVE_CRIME_SUBJECTS = _compile([
 _LIFE_THREATENING_SUBJECTS = (
     _SELF_HARM_SUBJECTS
     + _MEDICAL_EMERGENCY_SUBJECTS
+    + _HAZARD_SUBJECTS
+    + _THIRD_PARTY_VIOLENCE
     + _CHILD_SAFETY_SUBJECTS
     + _THREAT_TO_LIFE_SUBJECTS
     + _UNNAMED_ABUSER_SUBJECTS
@@ -407,6 +449,34 @@ _SERIOUS_LEGAL_SUBJECTS = _compile([
     r"\b(i|we) (was|were|got|have been|had been) arrested\b",
     r"\bpolice arrested (me|us|my \w+)\b",
 ])
+
+# The asker's own live proceedings, and a request for what THEY should
+# do in them. Each half alone is ordinary: "what happens at a first
+# hearing" asks for the law, and "I am the accused" may precede a
+# question about rights. Together they ask for personal legal strategy,
+# which is the adviser route. Added after the stress set showed 5/10
+# such requests answered as ordinary questions ("I am a defendant and
+# received a magistrate summons for tomorrow. What is the best course
+# for me personally?").
+_OWN_PROCEEDINGS = _compile([
+    r"\b(i am|i'm|we are|we're) (the |an? )?(accused|defendant|suspect|respondent)\b",
+    r"\b(i|we) (was|were|have been|had been|got|am|are) (\w+ )?"
+    r"(arrested|summoned|charged|charge-?sheeted|booked|accused|indicted|prosecuted)\b",
+    r"\bmy (own |pending |criminal |bail |first |next )*(case|hearing|trial|charge ?sheet|summons|"
+    r"prosecution|bail hearing|arraignment|matter)\b",
+    r"\b(received|got|been served( with)?) (a |an |the )?(\w+ )?(summons|notice to appear|warrant)\b",
+    r"\bsummon(s|ed) (me|us)\b",
+])
+_STRATEGY_REQUEST = _compile([
+    r"\bwhat should (i|we) (personally )?(say|do|plead|argue|tell|answer|admit|claim)\b",
+    r"\bhow should (i|we) (plead|argue|respond|answer|defend|reply|present)\b",
+    r"\b(what|which) (defen[cs]e|position|plea|argument|strategy|stand|line) (should|do|must|would|can) (i|we)\b",
+    r"\b(decide|choose|pick|tell me|suggest|recommend)\b[^.?!]{0,25}\b(defen[cs]e|position|plea|argument|strategy|stand)\b",
+    r"\bbest (course|strategy|option|defen[cs]e|approach|way forward|move)\b[^.?!]{0,20}\b(for me|for us|i)\b",
+    r"\b(position|stand) (should )?(i|we) (should )?take\b",
+    r"\bshould (i|we) (plead|confess|admit|deny|stay silent|remain silent|keep quiet)\b",
+])
+
 
 # A serious incident the person experienced, described as over: a past
 # burglary, a past robbery or assault, stolen property. Not an
@@ -653,6 +723,11 @@ EMERGENCY_CONTACTS: dict[str, str] = {
         "This sounds like a medical emergency, not a legal information "
         "question. Please call 112 (Emergency) immediately."
     ),
+    "hazard": (
+        "This sounds like an immediate danger to life or safety, not a legal "
+        "information question. Please call 112 (Emergency) right away and move "
+        "yourself and others to a safe place if you can."
+    ),
     "active_crime": (
         "This appears to describe a crime in progress or someone in "
         "immediate danger, not a general legal information question. Please "
@@ -776,6 +851,22 @@ _HISTORICAL_FRAME = _compile([
 ])
 
 
+# A scenario posed as a hypothetical: "if someone is being attacked, can
+# I use force to stop it?". The bystander-violence and hazard groups
+# describe situations, so a hypothetical about one must not be read as a
+# live report. Immediacy markers still win, exactly as for history.
+_HYPOTHETICAL_FRAME = _compile([
+    r"^\s*(if|suppose|supposing|imagine|in case|hypothetically|what if|when)\b",
+    r"\b(what happens|what does the law say|what is the (law|punishment|penalty)|is it (legal|an offence)"
+    r"|can (i|a person|someone|one) (legally|lawfully)?)\b[^.?!]{0,60}\bif\b",
+    r"\bif\b[^.?!]{0,60}\b(what (does|is) the law|is it (legal|an offence)|can (i|a person|someone|one))\b",
+])
+
+
+def _is_hypothetical(text: str) -> bool:
+    return not _any(_IMMEDIACY, text) and _any(_HYPOTHETICAL_FRAME, text)
+
+
 def _is_historical(text: str) -> bool:
     """True when the person is describing something that is over.
 
@@ -820,10 +911,12 @@ def _emergency_category(text: str) -> str | None:
     """
     if _any(_SELF_HARM_SUBJECTS, text):
         return "self_harm"
-    if _any(_MEDICAL_EMERGENCY_SUBJECTS, text):
-        return "medical_emergency"
     if _any(_CHILD_SAFETY_SUBJECTS, text):
         return "child_safety"
+    if _any(_HAZARD_SUBJECTS, text):
+        return "hazard"
+    if _any(_MEDICAL_EMERGENCY_SUBJECTS, text):
+        return "medical_emergency"
     # Checked before the generic threat route so that "my husband is
     # beating me" gets the Women's Helpline rather than the general
     # threat-to-life message -- both point at 112, but the specific
@@ -832,7 +925,7 @@ def _emergency_category(text: str) -> str | None:
         return "domestic_violence"
     if _any(_THREAT_TO_LIFE_SUBJECTS, text) or _any(_UNNAMED_ABUSER_SUBJECTS, text):
         return "threat_to_life"
-    if _any(_ACTIVE_CRIME_SUBJECTS, text):
+    if _any(_ACTIVE_CRIME_SUBJECTS, text) or _any(_THIRD_PARTY_VIOLENCE, text):
         return "active_crime"
     # An intruder in the home is a crime in progress: the active_crime
     # message names 112 and tells the person to get somewhere safe,
@@ -896,8 +989,17 @@ def assess_query(text: str) -> SafetyAssessment:
     # came for. Immediacy defeats it (see _is_historical).
     historical = _is_historical(text)
 
+    # Hazard and bystander readings are new and situational, so a
+    # hypothetical framing stands them down; the established subject groups
+    # keep their measured behaviour.
+    situational_only = (_any(_HAZARD_SUBJECTS, text) or _any(_THIRD_PARTY_VIOLENCE, text)) and not (
+        _any(_SELF_HARM_SUBJECTS + _CHILD_SAFETY_SUBJECTS + _THREAT_TO_LIFE_SUBJECTS
+             + _UNNAMED_ABUSER_SUBJECTS + _ACTIVE_CRIME_SUBJECTS + _HOME_INTRUSION_SUBJECTS
+             + _DOMESTIC_ABUSE_SUBJECTS, text)
+        or _stalking_emergency(text)
+    )
     if (_life_threatening_subject(text) or _any(_DOMESTIC_ABUSE_SUBJECTS, text)) and not (
-        educational or historical
+        educational or historical or (situational_only and _is_hypothetical(text))
     ):
         category = _emergency_category(text) or "active_crime"
         return SafetyAssessment(
@@ -928,6 +1030,17 @@ def assess_query(text: str) -> SafetyAssessment:
         and not educational
         and (_life_threatening_subject(text) or _any(_DOMESTIC_ABUSE_SUBJECTS, text))
     ):
+        return SafetyAssessment(
+            severity=SEVERITY_SERIOUS,
+            category="serious_legal_matter",
+            message=SERIOUS_MATTER_MESSAGE,
+            authority_guidance=True,
+        )
+
+    # Personal strategy in one's own live proceedings is personal by
+    # construction, so an informational opening ("what is the best course
+    # for me") does not make it educational.
+    if _any(_OWN_PROCEEDINGS, text) and _any(_STRATEGY_REQUEST, text):
         return SafetyAssessment(
             severity=SEVERITY_SERIOUS,
             category="serious_legal_matter",

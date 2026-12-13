@@ -49,31 +49,27 @@ def test_constitution_article_21_matches_known_text():
 
 
 def test_constitution_fundamental_rights_titles_are_recovered():
-    """Part III's marginal-note titles sit in a two-column-reordered
-    trailer block in raw.txt (see chunk.py's _KNOWN_ARTICLE_TITLES
-    docstring) and can't be recovered by the general inline-title rule
-    chunk_sanhita uses -- these are hand-verified against the actual
-    extracted text. Regression guard for eval/queries.jsonl's q16-q22,
-    q45, q46 (docs/RETRIEVAL_EVALUATION.md), which all depend on this
-    title vocabulary to outrank near-miss articles/lexical distractors."""
+    """The consolidated edition (as on 10 September 2026) prints each
+    article's title inline before the dash, so titles are read from the
+    source for every article rather than from a hand-kept table. Regression
+    guard for eval/queries.jsonl's q16-q22, q45, q46, which depend on this
+    title vocabulary to outrank near-miss articles."""
     chunks = {c.unit_number: c for c in load_chunks("constitution")}
     expected = {
-        "14": "Equality before law.",
-        "15": "Prohibition of discrimination on grounds of religion, race, caste, sex or place of birth.",
-        "16": "Equality of opportunity in matters of public employment.",
-        "19": "Protection of certain rights regarding freedom of speech, etc.",
-        "20": "Protection in respect of conviction for offences.",
-        "21": "Protection of life and personal liberty.",
-        "22": "Protection against arrest and detention in certain cases.",
+        "14": "Equality before law",
+        "15": "Prohibition of discrimination on grounds of religion, race, caste, sex or place of birth",
+        "16": "Equality of opportunity in matters of public employment",
+        "19": "Protection of certain rights regarding freedom of speech, etc",
+        "20": "Protection in respect of conviction for offences",
+        "21": "Protection of life and personal liberty",
+        "22": "Protection against arrest and detention in certain cases",
     }
     for unit, title in expected.items():
         assert unit in chunks
         assert chunks[unit].title == title
-
-    # No overreach: articles outside the hand-verified set stay title=""
-    # rather than silently inheriting a guessed value.
-    assert chunks["1"].title == ""
-    assert chunks["25"].title == ""
+    assert all(c.title for c in chunks.values())
+    # Titles are never left with an amendment marker or bracket.
+    assert not [c.unit_number for c in chunks.values() if c.title[:1].isdigit() or c.title.endswith("]")]
 
 
 def test_constitution_titles_do_not_leak_into_other_gazette_sources():
@@ -87,9 +83,9 @@ def test_constitution_titles_do_not_leak_into_other_gazette_sources():
     for source_id in ("bns", "bnss", "bsa", "cpa2019", "jj2015"):
         chunks = {c.unit_number: c for c in load_chunks(source_id)}
         if "14" in chunks:
-            assert chunks["14"].title != "Equality before law."
+            assert chunks["14"].title not in ("Equality before law", "Equality before law.")
         if "22" in chunks:
-            assert chunks["22"].title != "Protection against arrest and detention in certain cases."
+            assert not chunks["22"].title.startswith("Protection against arrest and detention")
 
 
 def test_every_chunk_has_a_citation():

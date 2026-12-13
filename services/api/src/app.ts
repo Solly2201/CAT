@@ -8,7 +8,7 @@ import { ZodError } from "zod";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { env } from "./config/env.js";
-import { logger } from "./lib/logger.js";
+import { logger, requestLoggingOptions } from "./lib/logger.js";
 import { authRouter } from "./routes/auth.js";
 import { civicRouter } from "./routes/civic.js";
 import { corpusRouter } from "./routes/corpus.js";
@@ -38,11 +38,7 @@ export const createApp = () => {
         if (response.statusCode >= 400) return "warn";
         return "info";
       },
-      customSuccessMessage: (request: IncomingMessage, response: ServerResponse) =>
-        `${request.method} ${request.url} ${response.statusCode}`,
-      // Query strings on the legal endpoints can carry a citizen's
-      // situation, so only the path is recorded.
-      customProps: (request: IncomingMessage) => ({ route: request.url?.split("?")[0] })
+      ...requestLoggingOptions
     })
   );
 

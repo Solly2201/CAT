@@ -24,19 +24,21 @@ APPROVED_SOURCES: dict[str, SourceMeta] = {
         source_id="constitution",
         display_name="Constitution of India",
         act_no="",
-        official_url="https://www.indiacode.nic.in/bitstream/123456789/16124/1/the_constitution_of_india.pdf",
-        publisher="India Code / Ministry of Law and Justice",
-        as_on_date="user-supplied PDF, official India Code text",
+        official_url="https://www.legislative.gov.in/static/uploads/2025/08/b9a933fb88c0a5afba254256bc55a3f0.pdf",
+        publisher="Legislative Department, Ministry of Law and Justice",
+        as_on_date="As on 10 September 2026 (Legislative Department consolidation)",
         raw_path=_raw("constitution"),
         unit_label="Article",
-        chunk_style="constitution",
-        coverage_note="Full text as supplied. Article titles (marginal notes) are not reliably "
-                       "extracted for every article due to the source PDF's two-column layout; "
-                       "selected article boundaries are repaired against the supplied text.",
-        section_splits=(
-            ("16", "17", r"\n17\.\s*(?=“Untouchability”)", "Abolition of Untouchability."),
-            ("21", "21A", r"(?: |\n)\*\[21A\.\s*(?=The State)", "Right to education."),
-        ),
+        chunk_style="constitution_titled",
+        extraction_mode="consolidated_body",
+        # The Preamble is followed by the articles; the contents pages
+        # before it repeat every article title and must not be chunked.
+        chunk_start_marker="IN OUR CONSTITUENT ASSEMBLY",
+        chunk_end_marker="FIRST SCHEDULE",
+        coverage_note="Articles of the Legislative Department consolidation as on 10 September "
+                       "2026, with titles from the source. Footnotes, schedules, appendices and "
+                       "articles recorded as omitted are outside the index. Amendments that "
+                       "commenced after that date are listed in the currency register.",
     ),
     "bns": SourceMeta(
         source_id="bns",
@@ -167,18 +169,20 @@ APPROVED_SOURCES: dict[str, SourceMeta] = {
         source_id="cpa2019",
         display_name="Consumer Protection Act, 2019",
         act_no="ACT NO. 35 OF 2019",
-        official_url="https://www.indiacode.nic.in/handle/123456789/18964",
+        official_url="https://indiacode.gov.in/server/api/core/bitstreams/0fafbf84-a511-49f7-a923-9bc4f5c54e68/content",
         publisher="India Code / Ministry of Law and Justice",
-        as_on_date="user-supplied PDF, official India Code text",
+        as_on_date="As on 1 September 2026 (India Code consolidation)",
         raw_path=_raw("cpa2019"),
+        layout_lines=("IndiaCode",),
+        chunk_end_marker="STATEMENT OF OBJECTS AND REASONS",
         unit_label="Section",
         chunk_style="sanhita",
         chunk_start_marker="BE it enacted",
-        coverage_note="Full text as supplied from a single-column 'bare Act' India Code PDF "
-                       "(replaced this session). Section titles are inline in the source text "
-                       "and recovered for all 107 sections (100%) -- the old two-column source's "
-                       "~49% title coverage is resolved by this replacement (see "
-                       "docs/LEGAL_SOURCES.md). Covers Central/State consumer protection "
+        coverage_note="Full text of the India Code consolidation as on 1 September 2026, "
+                       "which incorporates the Tribunals Reforms Acts of 2021 and 2026 "
+                       "(section 55(1A) substituted with effect from 25 August 2026). Section "
+                       "titles are inline in the source text and recovered for all 107 "
+                       "sections (see docs/LEGAL_SOURCES.md). Covers Central/State consumer protection "
                        "authorities and councils, consumer complaints and District/State/"
                        "National Commissions, mediation, and product liability.",
     ),

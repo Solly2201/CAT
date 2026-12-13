@@ -12,8 +12,14 @@ advice or legal representation. For real-world legal implications,
 contact a qualified legal adviser. In an immediate emergency, call
 **112**.
 
-> **Journal release.** [`40e54a5`](https://github.com/Solly2201/CAT/tree/40e54a553d031b3663a01af9331b342babc7ae64)
-> is the evaluated journal implementation (1,840 chunks, ten sources).
+> **Journal release.** The tag `journal-final-2026-12` is the final evaluated
+> journal implementation: 1,943 chunks from ten sources, the same promoted
+> `m12_run2` encoder, current statutory editions (Constitution as on
+> 10 September 2026, Consumer Protection Act as on 1 September 2026), a
+> provision-level statutory currency register, and generalised safety and
+> scope rules (see [Section 5](#5-corpus-and-model) and
+> [docs/LEGAL_SOURCES.md](docs/LEGAL_SOURCES.md)). The earlier
+> [1,840-chunk implementation](https://github.com/Solly2201/CAT/tree/40e54a553d031b3663a01af9331b342babc7ae64),
 > M13 commit `c24eda2` and the [1,832-chunk conference snapshot](https://github.com/Solly2201/CAT/tree/9cae4c9a94e63d52de33591a9fb2d19cc80e0b2a)
 > are historical research references. See [project state](docs/PROJECT_STATE.md)
 > for revision boundaries.
@@ -195,7 +201,30 @@ words.
 
 ## 5. Corpus and model
 
-The research archive separates the historical 1,832-chunk evaluation, the 1,838-chunk remediation, and the 1,840-chunk implementation. The last adds independently cited IT Act sections 43 and 43A to the existing ten-source corpus. Exact single-provision requests can resolve against structured keys after safety and coverage checks. The benchmark values below retain their original evaluation scope.
+**Current corpus -- 10 official sources, 1,943 chunks.** The December 2026
+revision re-ingests the Constitution from the Legislative Department
+consolidation as on 10 September 2026 (471 articles with titles read from
+the source, restoring Articles 81, 170, 239AA, 330A, 332A, 334A, 39A, 350A
+and others that the older extraction dropped) and the Consumer Protection Act
+from the India Code consolidation as on 1 September 2026 (section 55(1A) as
+substituted by the Tribunals Reforms Act, 2026). The other eight sources are
+byte-identical to the 1,840-chunk index. Events that postdate those editions
+are held in a provision-level currency register
+(`services/ai/app/ingestion/currency.py`): superseded text is withheld with the
+amending instrument named (Constitution (One Hundred and Seventh Amendment)
+Act, 2026, in force 12 December 2026), and pending changes are released with a
+dated notice (IT Act s.43A from 13 May 2027; BNS s.106(2) not commenced).
+
+| Source | Chunks | Source | Chunks |
+| --- | ---: | --- | ---: |
+| Bharatiya Nagarik Suraksha Sanhita, 2023 | 531 | Juvenile Justice Act, 2015 | 112 |
+| Constitution of India | 471 | Consumer Protection Act, 2019 | 107 |
+| Bharatiya Nyaya Sanhita, 2023 | 358 | Information Technology Act, 2000 | 94 |
+| Bharatiya Sakshya Adhiniyam, 2023 | 170 | Protection of Women from DV Act, 2005 | 37 |
+| | | Legal Services Authorities Act, 1987 | 32 |
+| | | Right to Information Act, 2005 | 31 |
+
+The research archive separates the historical 1,832-chunk evaluation, the 1,838-chunk remediation, the 1,840-chunk implementation and the current 1,943-chunk revision. The last adds independently cited IT Act sections 43 and 43A to the existing ten-source corpus. Exact single-provision requests can resolve against structured keys after safety and coverage checks. The benchmark values below retain their original evaluation scope.
 
 **Historical corpus -- 10 official Acts, 1,832 chunks** (counted from
 `services/ai/data/index/chunk_manifest.jsonl`; the ICCSDI 2026 revision
@@ -229,6 +258,18 @@ method, weighted RRF (k=5, dense 3.0 / BM25 1.0), top_k 5, confidence
 floor 0.41 evaluated against the top hit's dense score.
 
 ## 6. Final production evaluation
+
+> **December 2026 revision.** On the corrected 1,943-chunk corpus, with the
+> frozen benchmark labels unchanged, citizen Recall@5 is 0.9501 (281 queries)
+> and control 0.9457 (46), with zero false accepts on both. Five of the seven
+> queries whose ranking changed now rank newly indexed Articles 39A or 350A
+> first, which the labels predate. On the 233-probe development stress set,
+> false accepts fell from 22/90 to 7/90 and specialised route misses from
+> 30/44 to 1/44. On a separately frozen 260-probe confirmation set,
+> false accepts were 7/100 (release: 11/100), emergency route misses 7/20
+> (release: 14/20) and adviser misses 9/20 (release: 9/20). Two pre-declared
+> acceptance criteria (emergency and adviser routing) were not met. The
+> numbers below are the 1,840-chunk results and keep their original scope.
 
 These are the deployed system's benchmark numbers on the path production
 actually runs (`run_eval.py --production-path --mode hybrid`). The

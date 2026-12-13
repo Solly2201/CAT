@@ -1,12 +1,39 @@
 # Legal-source inventory
 
-The current ten-source index contains **1,840 chunks**. Relative to the historical
-1,832-chunk evaluation, four RTI sections were restored from the 18 November 2025
-India Code consolidation, two Constitution article boundaries were repaired, and
-IT Act sections 43 and 43A were extracted from the existing approved source.
-Section 43A is documented in the indexed snapshot, and section 44(2) of the
-Digital Personal Data Protection Act, 2023 schedules its omission separately.
-Consult current primary sources when interpreting either provision.
+The current ten-source index contains **1,943 chunks** (bnss 531, constitution
+471, bns 358, bsa 170, jj2015 112, cpa2019 107, it_act 94, pwdva 37, lsa 32,
+rti 31). Statutory currency was last verified on **13 December 2026**.
+
+## December 2026 currency revision
+
+| Source | Edition now indexed | Official record | Change |
+| --- | --- | --- | --- |
+| Constitution of India | Consolidation as on 10 September 2026, Legislative Department, Ministry of Law and Justice | [Legislative Department PDF](https://www.legislative.gov.in/static/uploads/2025/08/b9a933fb88c0a5afba254256bc55a3f0.pdf) | Replaces the older India Code text. A font-aware extractor (`extract_consolidated_body_text`) separates body text from footnotes and amendment markers, and a titled chunker reads each article's title from the source. 471 articles; omitted articles are not indexed. Previously absent articles now present include 39A, 81, 170, 239AA, 330A, 332A, 334A and 350A. |
+| Consumer Protection Act, 2019 | India Code consolidation as on 1 September 2026 | [India Code PDF](https://indiacode.gov.in/server/api/core/bitstreams/0fafbf84-a511-49f7-a923-9bc4f5c54e68/content) | Section 55(1A) now reads as substituted by the Tribunals Reforms Act, 2026 (with effect from 25 August 2026). The earlier text still carried the 2021 wording. |
+| Other eight sources | Unchanged | As listed below | Chunk text byte-identical to the 1,840-chunk index. |
+
+The superseded inputs are preserved in the pre-remediation archive and in Git
+history; the new editions are never presented as the originally ingested text.
+
+### Provision-level currency register
+
+`services/ai/app/ingestion/currency.py` records verified events that postdate
+an indexed edition:
+
+| Provisions | Instrument | Status | Behaviour |
+| --- | --- | --- | --- |
+| Constitution Articles 54, 55, 81, 82, 170, 330, 332, 334A | Constitution (One Hundred and Seventh Amendment) Act, 2026; in force 12 December 2026 (S.O. 6787(E)) | In force | Excerpt withheld; the answer names the amending Act and points to the official text. |
+| IT Act ss.43A, 81, 87 | Digital Personal Data Protection Act, 2023, s.44(2); effective 13 May 2027 (G.S.R. 843(E), 13 November 2025) | Pending | Released with a dated currency notice. |
+| BNS s.106 | Sub-section (2) not brought into force (S.O. 850(E), 23 February 2024) | Pending | Released with a notice. |
+
+The same notice appears in the document browser (`get_section`). Tests:
+`services/ai/tests/test_statutory_currency.py`.
+
+## Earlier revisions
+
+The 1,840-chunk index restored four RTI sections from the 18 November 2025
+India Code consolidation, repaired two Constitution article boundaries, and
+extracted IT Act sections 43 and 43A from the existing approved source.
 
 The counts and notes below describe the **historical 1,832-chunk index**.
 

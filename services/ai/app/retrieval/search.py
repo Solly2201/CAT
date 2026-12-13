@@ -24,6 +24,7 @@ import json
 import os
 import pickle
 
+from ..ingestion.currency import currency_event
 from ..ingestion.models import Chunk
 from ..ingestion.pipeline import load_chunks
 from ..ingestion.sources import get_source
@@ -53,6 +54,17 @@ _bm25_cache = None
 _chunk_manifest_cache: list[dict] | None = None
 _dense_cache = None  # False once probed-and-absent, ndarray once loaded
 _index_manifest_cache: dict | None = None
+
+
+
+def coverage_note_for(chunk_id: str, source_note: str) -> str:
+    """The source's coverage note, plus any dated currency notice for this
+    provision (app.ingestion.currency), so every surface that shows the
+    text -- answers and the document browser -- shows the notice too."""
+    event = currency_event(chunk_id)
+    if event is None:
+        return source_note
+    return f"{source_note} Currency notice: {event.notice}".strip()
 
 
 def _load_bm25():
@@ -217,7 +229,7 @@ def search(
                 "text": chunk.text,
                 "title": chunk.title,
                 "citation": chunk.citation(source),
-                "coverage_note": source.coverage_note,
+                "coverage_note": coverage_note_for(chunk.chunk_id, source.coverage_note),
                 "retrieval_mode": resolved_mode,
                 "bm25_score": round(bm25_scores[chunk_id], 4) if chunk_id in bm25_scores else None,
                 "bm25_rank": bm25_ranks.get(chunk_id),
@@ -240,5 +252,5 @@ def get_section(source_id: str, unit_number: str) -> dict | None:
         "text": chunk.text,
         "title": chunk.title,
         "citation": chunk.citation(source),
-        "coverage_note": source.coverage_note,
+        "coverage_note": coverage_note_for(chunk.chunk_id, source.coverage_note),
     }

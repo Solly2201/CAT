@@ -1,6 +1,10 @@
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { Writable } from "node:stream";
+import { pinoHttp } from "pino-http";
 import pino from "pino";
 import { describe, expect, it } from "vitest";
-import { logger, redactOptions } from "./logger.js";
+import { logger, redactOptions, requestLoggingOptions } from "./logger.js";
 
 /**
  * Redaction is a security control, so it is tested rather than assumed.
@@ -72,4 +76,38 @@ describe("logger redaction", () => {
   it("stays silent in the test environment so suites are readable", () => {
     expect(logger.level).toBe("silent");
   });
+});
+
+it("keeps request query values and authorization out of structured and message logs", async () => {
+  let logs = "";
+  const destination = new Writable({
+    write(data, _encoding, callback) {
+      logs += data.toString();
+      callback();
+    }
+  });
+  const logging = pinoHttp({ logger: pino({ redact: redactOptions }, destination), ...requestLoggingOptions });
+  const server = createServer((request, response) => {
+    logging(request, response);
+    response.end("ok");
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const address = server.address();
+    if (address === null || typeof address === "string") throw new Error("Expected TCP port");
+    const response = await fetch(`http://127.0.0.1:${address.port}/health?sample=private-marker`, {
+      headers: { authorization: "Bearer test-only-authorization-marker" }
+    });
+    await response.text();
+    const logged = JSON.parse(logs.trim());
+    expect(logged.req.path).toBe("/health");
+    expect(logged.route).toBe("/health");
+    expect(logged.msg).toBe("GET /health 200");
+    expect(logs).not.toContain("private-marker");
+    expect(logs).not.toContain("test-only-authorization-marker");
+  } finally {
+    server.close();
+    await once(server, "close");
+  }
 });

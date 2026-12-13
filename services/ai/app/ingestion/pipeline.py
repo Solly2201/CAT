@@ -21,7 +21,12 @@ from datetime import datetime, timezone
 
 from .chunk import CHUNKERS, apply_section_splits
 from .clean import clean_extracted_text
-from .extract import extract_gazette_body_text, extract_gazette_titles, extract_pdf_text
+from .extract import (
+    extract_consolidated_body_text,
+    extract_gazette_body_text,
+    extract_gazette_titles,
+    extract_pdf_text,
+)
 from .models import Chunk
 from .sources import APPROVED_SOURCES, get_source
 
@@ -57,6 +62,8 @@ def _ensure_raw_text(source_id: str, raw_path: str) -> None:
     source = get_source(source_id)
     if source.extraction_mode == "gazette_body":
         text = extract_gazette_body_text(pdf_path)
+    elif source.extraction_mode == "consolidated_body":
+        text = extract_consolidated_body_text(pdf_path)
     else:
         text = extract_pdf_text(pdf_path)
     with open(raw_path, "w", encoding="utf-8") as f:
@@ -100,6 +107,9 @@ def ingest_source(source_id: str) -> dict:
 
     if source_id == "it_act":
         raw = _repair_it_act_penalties(raw)
+    if source.layout_lines:
+        drop = set(source.layout_lines)
+        raw = "\n".join(line for line in raw.split("\n") if line.strip() not in drop)
     cleaned = clean_extracted_text(raw)
     chunker = CHUNKERS[source.chunk_style]
     kwargs = {}

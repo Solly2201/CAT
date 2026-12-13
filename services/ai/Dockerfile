@@ -34,4 +34,6 @@ USER 65532:65532
 ENV HF_HOME=/cache/huggingface
 
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# No access log: corpus search carries the citizen's text in its query
+# string, and the API already records method, path and status.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

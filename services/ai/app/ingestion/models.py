@@ -64,6 +64,10 @@ class SourceMeta:
     # text removed is the header itself (number + title), exactly what
     # chunk_sanhita strips for every regularly-parsed section.
     section_splits: tuple[tuple[str, str, str, str], ...] = ()
+    # Exact lines that are page furniture in this source's PDF (for example
+    # a repeating "IndiaCode" watermark) and are removed before cleaning.
+    # Whole-line, exact matches only, so no statutory wording can be lost.
+    layout_lines: tuple[str, ...] = ()
     coverage_note: str = ""  # honest note on what part of the source is ingested, if partial
     import_date: str = field(default_factory=lambda: date.today().isoformat())
 
