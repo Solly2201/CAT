@@ -55,7 +55,7 @@ _CATEGORY_PATTERNS: list[tuple[str, list[str]]] = [
         r"\bstartup registration\b",
     ]),
     ("income_tax", [
-        r"\bincome tax\b",
+        r"\bincome[- ]tax\b",
         r"\btax slab\b",
         r"\bfile\s+(my\s+|an?\s+)?tax\s+return\b",
         r"\bgst registration\b",

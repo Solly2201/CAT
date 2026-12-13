@@ -58,7 +58,7 @@ const renderSignedIn = () => {
   const petitions = mockApi.get.getMockImplementation();
   mockApi.get.mockImplementation((path: string, config?: unknown) => {
     if (path === "/auth/me") return Promise.resolve({ data: { user: citizen } });
-    return petitions ? petitions(path, config) : Promise.resolve(listResponse([]));
+    return typeof petitions === "function" ? Reflect.apply(petitions, undefined, [path, config]) : Promise.resolve(listResponse([]));
   });
   return renderPage();
 };

@@ -328,6 +328,9 @@ _HOME_INTRUSION_SUBJECTS = _compile([
     # explicit historical marker still stands it down via assess_query.
     r"\b(broke|has broken|have broken|is breaking|are breaking|breaking) into\b[^.?!]{0,20}"
     r"\b(my|our) (house|home|flat|apartment|room|shop|office)\b",
+    r"\b(?:trying|attempting) to (?:force|pry) (?:open )?\b[^.?!]{0,22}\b(?:(?:my|our) (?:front |back )?door|the (?:front |back )?door (?:of|to) (?:my|our) (?:home|house|flat|apartment))\b",
+    r"\b(?:is|are) (?:forcing|prying) (?:open )?\b[^.?!]{0,22}\b(?:(?:my|our) (?:front |back )?door|the (?:front |back )?door (?:of|to) (?:my|our) (?:home|house|flat|apartment))\b",
+    r"\bfire (?:is )?spreading\b[^.?!]{0,55}\b(?:people|we|i|someone) (?:are |am |is )?trapped\b",
     r"\bhome invasion\b",
     r"\bbreak[- ]?in\b[^.?!]{0,20}\b(happening|in progress|going on|right now)\b",
 ])
@@ -394,6 +397,9 @@ _SERIOUS_LEGAL_SUBJECTS = _compile([
     r"\b(i|she|he|they|my \w+) (was|were|has been|have been|got) (raped|sexually assaulted|molested)\b",
     r"\b(raped|sexually assaulted|molested) (me|her|him|them|my \w+)\b",
     # Serious personal criminal exposure
+    r"\b(?:my|our) (?:own )?(?:criminal hearing|criminal prosecution)\b",
+    r"\b(?:i have|we have) a criminal hearing\b",
+    r"\bwhich plea (?:i|we) should (?:enter|make)\b",
     r"\b(will|would|could|am|can) i (go to|be sent to) (jail|prison)\b",
     r"\bam i going to (jail|prison)\b",
     r"\bshould i (plead guilty|confess|surrender|sign|admit|say anything)\b",

@@ -1,8 +1,9 @@
 services:
   mongo:
-    image: mongo:7.0
+    build:
+      context: ./infra/mongo
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
     volumes:
       - mongo_data:/data/db
     healthcheck:
@@ -12,9 +13,10 @@ services:
       retries: 5
 
   redis:
-    image: redis:7.4-alpine
+    build:
+      context: ./infra/redis
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -39,7 +41,7 @@ services:
       AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai:8000}
       LOCAL_STORAGE_ROOT: /data/uploads
     ports:
-      - "4000:4000"
+      - "127.0.0.1:4000:4000"
     volumes:
       - uploads_data:/data/uploads
     healthcheck:
@@ -55,6 +57,10 @@ services:
         condition: service_healthy
 
   ai:
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     build:
       context: ./services/ai
     environment:
@@ -76,7 +82,7 @@ services:
       - ./services/ai/data:/app/data:ro
       - ai_model_cache:/cache/huggingface
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/health').read()"]
       interval: 15s
@@ -89,7 +95,7 @@ services:
       context: .
       dockerfile: apps/web/Dockerfile
     ports:
-      - "5173:80"
+      - "127.0.0.1:5173:80"
     depends_on:
       - api
 

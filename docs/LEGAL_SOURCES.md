@@ -1,4 +1,14 @@
-# Legal-source inventory (final)
+# Legal-source inventory
+
+The current ten-source index contains **1,840 chunks**. Relative to the historical
+1,832-chunk evaluation, four RTI sections were restored from the 18 November 2025
+India Code consolidation, two Constitution article boundaries were repaired, and
+IT Act sections 43 and 43A were extracted from the existing approved source.
+Section 43A is documented in the indexed snapshot, and section 44(2) of the
+Digital Personal Data Protection Act, 2023 schedules its omission separately.
+Consult current primary sources when interpreting either provision.
+
+The counts and notes below describe the **historical 1,832-chunk index**.
 
 > **Final, updated by the ICCSDI 2026 revision.** This inventory
 > describes the corpus after the revision's curated section-split

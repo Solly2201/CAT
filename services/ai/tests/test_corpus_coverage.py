@@ -24,7 +24,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from app.generation.pipeline import handle_legal_query  # noqa: E402
 from app.safety.corpus_coverage import (  # noqa: E402
     CASE_LAW_MESSAGE,
-    EXCLUDED_PROVISION_MESSAGE,
     NOT_IN_CORPUS_MESSAGE,
     classify_coverage_gap,
 )
@@ -139,32 +138,20 @@ def test_rti_questions_are_answered_from_the_rti_act():
     )
 
 
-def test_amended_institutional_sections_are_not_served():
-    """ss.13, 16 and 27 were replaced by the RTI (Amendment) Act 2019 and
-    the ingested copy predates them; s.25 is excluded for measured
-    retrieval harm. None may reach the corpus as current law.
-
-    Runs ingestion rather than reading the built index, so it holds on a
-    clean checkout and in CI. Chunking is pure text processing and needs
-    no embedding model. It is also the stronger assertion: ingestion
-    itself refuses to run when an excluded unit is one the chunker never
-    produced, so this proves the exclusion is doing real work rather
-    than naming sections that were never there.
-    """
+def test_rti_ingestion_indexes_the_verified_edition():
     from app.ingestion.pipeline import ingest_source, load_chunks
-    from app.ingestion.sources import APPROVED_SOURCES
-
-    excluded = set(APPROVED_SOURCES["rti"].exclude_units)
-    assert excluded == {"13", "16", "25", "27"}, sorted(excluded)
-    assert APPROVED_SOURCES["rti"].exclude_reason.strip(), "an exclusion must state why"
 
     ingest_source("rti")
-    units = {chunk.unit_number for chunk in load_chunks("rti")}
-    assert units, "RTI ingestion produced no chunks"
-    assert excluded.isdisjoint(units), sorted(excluded & units)
-    # The citizen-facing provisions must survive that exclusion.
-    for section in ("3", "6", "7", "8", "9", "10", "11", "18", "19", "20"):
-        assert section in units, section
+    units = {chunk.unit_number: chunk for chunk in load_chunks("rti")}
+    assert set(units) == {str(number) for number in range(1, 32)}
+    assert "extends to the whole of India" in units["1"].text
+    assert "except the State of Jammu and Kashmir" not in units["1"].text
+    assert "(j) information which relates to personal information" in units["8"].text
+    assert "unwarranted invasion" not in units["8"].text
+    assert "prescribed by the Central Government" in units["13"].text
+    assert "prescribed by the Central Government" in units["16"].text
+    assert "after the end of each year, prepare a report" in units["25"].text
+    assert "rule" in units["27"].text
 
 
 # --- must NOT block anything the corpus genuinely answers -----------------
@@ -354,14 +341,7 @@ def test_corpus_covered_record_access_is_not_blocked():
 
 
 # --- a provision this project holds the Act for, but excluded ----------
-# A different kind of gap: the RTI Act IS in the corpus, but ss.13, 16
-# and 27 are excluded at ingestion as pre-2019 text. Excluding them left
-# tenure and salary questions with no correct answer available, and
-# retrieval answered 7 of 8 of them from real, correctly-cited sections
-# that do not contain the answer (Definitions, Designation of PIOs,
-# Constitution of the Commissions, Removal).
-
-EXCLUDED_PROVISION_QUESTIONS = [
+RESTORED_SERVICE_QUESTIONS = [
     "how long does an information commissioner serve",
     "what is the term of office of a chief information commissioner",
     "what is the salary of an information commissioner",
@@ -374,24 +354,9 @@ EXCLUDED_PROVISION_QUESTIONS = [
 ]
 
 
-@pytest.mark.parametrize("text", EXCLUDED_PROVISION_QUESTIONS)
-def test_excluded_service_provisions_are_caught(text):
-    assert classify_coverage_gap(text) == "rti_amended_service_provisions", text
-
-
-@pytest.mark.parametrize("text", EXCLUDED_PROVISION_QUESTIONS)
-def test_excluded_service_provisions_say_the_act_is_held(text):
-    """The message must not claim the Act is missing -- it is not. It
-    has to say which sections are absent and why, or it is simply a
-    different false statement."""
-    answer = handle_legal_query(text)
-    assert answer.abstained is True, text
-    assert answer.reason == "not_in_corpus_rti_amended_service_provisions", text
-    assert answer.excerpts == [], text
-    assert answer.message == EXCLUDED_PROVISION_MESSAGE, text
-    assert "I do hold the Right to Information Act" in answer.message
-    assert "2019" in answer.message
-    assert answer.message != NOT_IN_CORPUS_MESSAGE
+@pytest.mark.parametrize("text", RESTORED_SERVICE_QUESTIONS)
+def test_restored_rti_service_questions_are_not_blocked_by_coverage(text):
+    assert classify_coverage_gap(text) is None
 
 
 COMMISSION_QUESTIONS_THE_CORPUS_ANSWERS = [

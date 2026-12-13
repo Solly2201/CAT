@@ -271,7 +271,7 @@ export const petitionGoalMax = 100_000;
 export const createPetitionSchema = z
   .object({
     category: z.enum(petitionCategories),
-    title: z.string().trim().min(petitionTitleMin).max(petitionTitleMax),
+    title: z.string().trim().min(petitionTitleMin, `String must contain at least ${petitionTitleMin} character(s)`).max(petitionTitleMax),
     description: z.string().trim().min(petitionDescriptionMin).max(petitionDescriptionMax),
     signatureGoal: z.coerce.number().int().min(petitionGoalMin).max(petitionGoalMax)
   })

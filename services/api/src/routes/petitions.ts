@@ -1,6 +1,6 @@
 import { Router, type Request } from "express";
 import rateLimit from "express-rate-limit";
-import { isValidObjectId, type FilterQuery, type SortOrder } from "mongoose";
+import { isValidObjectId, type QueryFilter, type SortOrder } from "mongoose";
 import {
   createPetitionSchema,
   petitionListQuerySchema,
@@ -98,7 +98,7 @@ const sortOrderFor = (sort: PetitionSort): Record<string, SortOrder> => {
 // Shared by the three listing endpoints so the hasSigned lookup, the
 // count and the summary mapping cannot drift apart.
 const listPetitions = async (
-  filter: FilterQuery<PetitionDocument>,
+  filter: QueryFilter<PetitionDocument>,
   query: { sort: PetitionSort; limit: number; offset: number },
   citizenId?: string
 ) => {
@@ -167,7 +167,7 @@ petitionRouter.get("/", optionalAuth, async (request, response, next) => {
   try {
     const query = petitionListQuerySchema.parse(request.query);
 
-    const filter: FilterQuery<PetitionDocument> = {
+    const filter: QueryFilter<PetitionDocument> = {
       status: query.status ?? { $in: [...publicPetitionStatuses] }
     };
     if (query.category) filter.category = query.category;
@@ -253,7 +253,7 @@ petitionRouter.get(
     try {
       const query = petitionQueueQuerySchema.parse(request.query);
 
-      const filter: FilterQuery<PetitionDocument> = {};
+      const filter: QueryFilter<PetitionDocument> = {};
       if (query.status) filter.status = query.status;
       if (query.category) filter.category = query.category;
       if (query.goalMet !== undefined) {

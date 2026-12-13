@@ -2,6 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { ListChecks } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { Link, useNavigate } from "react-router-dom";
+import type { z } from "zod";
 import {
   createPetitionSchema,
   petitionCategories,
@@ -34,7 +35,7 @@ export function CreatePetitionPage() {
     setError,
     watch,
     formState: { errors, isSubmitting }
-  } = useForm<CreatePetitionInput>({
+  } = useForm<z.input<typeof createPetitionSchema>, unknown, CreatePetitionInput>({
     resolver: zodResolver(createPetitionSchema),
     defaultValues: { category: "infrastructure", signatureGoal: 100 }
   });

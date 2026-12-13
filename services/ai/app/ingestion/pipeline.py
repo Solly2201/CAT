@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from dataclasses import asdict
 from datetime import datetime, timezone
 
@@ -62,6 +63,28 @@ def _ensure_raw_text(source_id: str, raw_path: str) -> None:
         f.write(text)
 
 
+def _repair_it_act_penalties(raw: str) -> str:
+    """Restore two amendment-marked headers and remove their page footnotes."""
+    start = re.search(r"(?m)^43\. 6\[Penalty and compensation \] for damage", raw)
+    if start is None:
+        raise ValueError("IT Act extraction has no verified section 43 header.")
+    end = re.compile(r"(?m)^44\. Penalty for failure to furnish information").search(raw, start.end())
+    if end is None:
+        raise ValueError("IT Act extraction no longer matches the verified sections 43–44.")
+    excerpt = raw[start.start():end.start()]
+    patterns = (
+        (r"(?m)^43\. 6\[Penalty and compensation \]", "43. Penalty and compensation"),
+        (r"(?m)^3\[43A\. Compensation for failure to protect data", "43A. Compensation for failure to protect data"),
+        (r"(?ms)^\s*1\. The word [^\n]* omitted by notification.*?^19\s*$", ""),
+        (r"(?ms)^\s*1\. Ins\. by Act 10 of 2009, s\. 21.*?^20\s*$", ""),
+    )
+    for pattern, replacement in patterns:
+        excerpt, matches = re.subn(pattern, replacement, excerpt)
+        if matches != 1:
+            raise ValueError(f"IT Act extraction changed at an amendment marker: {pattern}")
+    return raw[:start.start()] + excerpt + raw[end.start():]
+
+
 def ingest_source(source_id: str) -> dict:
     source = get_source(source_id)
     _ensure_raw_text(source_id, source.raw_path)
@@ -75,6 +98,8 @@ def ingest_source(source_id: str) -> dict:
     with open(source.raw_path, encoding="utf-8") as f:
         raw = f.read()
 
+    if source_id == "it_act":
+        raw = _repair_it_act_penalties(raw)
     cleaned = clean_extracted_text(raw)
     chunker = CHUNKERS[source.chunk_style]
     kwargs = {}

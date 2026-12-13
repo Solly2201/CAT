@@ -178,7 +178,7 @@ describe("schema validation against a real MongoDB", () => {
         fullName: "Demo Citizen",
         email: "bad-role@cap.local",
         passwordHash: "hash",
-        role: "SUPERUSER",
+        role: "SUPERUSER" as import("@cap/contracts").UserRole,
         disclaimerAcceptance: { version: "2026-08-16", acceptedAt: new Date() }
       })
     ).rejects.toThrow();

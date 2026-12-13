@@ -18,5 +18,11 @@
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
+  },
+  "overrides": {
+    "qs": "6.17.2"
+  },
+  "engines": {
+    "node": ">=24 <25"
   }
 }

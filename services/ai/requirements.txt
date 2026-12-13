@@ -1,8 +1,9 @@
-fastapi==0.115.6
+fastapi==0.168.0
+starlette==1.10.0
 pydantic==2.10.4
 uvicorn[standard]==0.34.0
 rank-bm25==0.2.2
-pypdf==6.16.1
+pypdf==6.21.4
 # Used by app/ingestion/extract.py's extract_gazette_body_text() -- pypdf
 # alone can't correctly extract BNS/BNSS/BSA/CPA2019/JJ Act's two-column
 # gazette layout (see docs/LEGAL_SOURCES.md "Two-column gazette PDFs").

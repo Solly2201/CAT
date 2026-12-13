@@ -50,7 +50,7 @@ infra/                    nginx and local infrastructure configuration
 | **React 18 + TypeScript + Vite + Tailwind** | The citizen-facing UI (`apps/web`). React Router for routing, React Query for server state, React Hook Form + Zod for forms. |
 | **Node.js 20 + Express** | The main application API (`services/api`): auth/RBAC, civic reports, petitions, media, and the proxy to the AI service. All business workflows live here. |
 | **MongoDB + Mongoose** | Application/domain data -- users, reports, petitions, signatures, status history. Two correctness guarantees (one signature per citizen per petition, unique user email) are enforced by unique indexes, not by application code. |
-| **Python 3.11 + FastAPI** | The AI / legal-retrieval service (`services/ai`): ingestion, index build, retrieval, the safety layer and deterministic answer assembly. It is a boundary, not a second application -- it owns no user data. |
+| **Python 3.12 + FastAPI** | The AI / legal-retrieval service (`services/ai`): ingestion, index build, retrieval, the safety layer and deterministic answer assembly. It is a boundary, not a second application -- it owns no user data. |
 | **rank-bm25** | Lexical retrieval. Carries the statutory-term half of a query (exact section titles, Act vocabulary). |
 | **sentence-transformers** | Semantic retrieval. Encodes chunks and queries into 384-dim vectors; the production checkpoint is the fine-tuned `m12_run2` artifact (see section 5). Local only -- no paid API, no external inference call. |
 | **Weighted Reciprocal Rank Fusion** | Combines the BM25 and dense **rankings** (not their scores, which are on incomparable scales) into one ordering. |
@@ -192,9 +192,11 @@ synthesized paragraph. `sentence-transformers` appears in the stack as an
 *encoder*: it turns text into vectors for similarity search and emits no
 words.
 
-## 5. Final corpus and final model
+## 5. Corpus and model
 
-**Corpus -- 10 official Acts, 1,832 chunks** (counted from
+The research archive separates the historical 1,832-chunk evaluation, the 1,838-chunk remediation, and the 1,840-chunk implementation. The last adds independently cited IT Act sections 43 and 43A to the existing ten-source corpus. Exact single-provision requests can resolve against structured keys after safety and coverage checks. The benchmark values below retain their original evaluation scope.
+
+**Historical corpus -- 10 official Acts, 1,832 chunks** (counted from
 `services/ai/data/index/chunk_manifest.jsonl`; the ICCSDI 2026 revision
 recovered five previously mis-attributed or dropped sections -- BNS
 217/255, JJ Act 61/86, RTI s.14 -- see `docs/LEGAL_SOURCES.md`,
@@ -321,11 +323,11 @@ Every gap, including the ones closed and why, is enumerated in
 
 ## 11. Local development
 
-**Prerequisites:** Node.js 20+ and npm 10+, Docker Desktop, Python 3.11+.
+**Prerequisites:** Node.js 24 and npm 10+, Docker Desktop, Python 3.12.
 
 ```bash
 # 1. JavaScript
-npm install
+npm ci
 docker compose up -d mongo redis
 npm run dev:api            # http://localhost:4000
 npm run dev:web            # http://localhost:5173
@@ -337,6 +339,8 @@ export DENSE_EMBEDDING_MODEL=data/models/m12_run2
 python scripts/ingest_corpus.py             # builds bm25.pkl + dense_vectors.npy
 uvicorn app.main:app --reload --port 8000
 ```
+
+The compiled Docker API and its dependencies bind to loopback by default. Use Node.js 24 for development.
 
 Or bring the whole stack up with `docker compose up`.
 
@@ -352,7 +356,7 @@ change:
 ```bash
 cd services/ai
 python eval/run_eval.py --production-path --mode hybrid           # control 46
-python eval/run_eval.py --production-path --mode hybrid --human   # citizen 281
+python eval/run_eval.py --production-path --mode hybrid --queries eval/queries_human.jsonl # citizen
 python eval/run_context_eval.py                                   # 40-row follow-up benchmark
 ```
 

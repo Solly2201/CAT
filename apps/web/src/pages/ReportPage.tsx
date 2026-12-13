@@ -3,6 +3,7 @@ import { Camera, Crosshair, ListChecks } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link, useNavigate } from "react-router-dom";
+import type { z } from "zod";
 import {
   civicCategories,
   civicCategoryLabels,
@@ -47,7 +48,7 @@ export function ReportPage() {
     setValue,
     setError,
     formState: { errors, isSubmitting }
-  } = useForm<CreateCivicReportInput>({
+  } = useForm<z.input<typeof createCivicReportSchema>, unknown, CreateCivicReportInput>({
     resolver: zodResolver(createCivicReportSchema),
     defaultValues: { category: "pothole" }
   });

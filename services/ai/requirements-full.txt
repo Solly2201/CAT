@@ -8,4 +8,6 @@
 # an approximate-nearest-neighbor index has no measured benefit -- see
 # docs/RETRIEVAL_EVALUATION.md's "Why no FAISS". Revisit if the corpus
 # grows by orders of magnitude.
-sentence-transformers==3.3.1
+sentence-transformers==6.3.0
+transformers==5.27.1
+filelock==4.5.2

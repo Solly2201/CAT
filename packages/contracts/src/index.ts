@@ -19,7 +19,7 @@ export const loginSchema = z.object({
 export const registerSchema = z.object({
   fullName: z.string().trim().min(2).max(100),
   email: z.string().email(),
-  password: z.string().min(12).max(128),
+  password: z.string().min(12, "String must contain at least 12 character(s)").max(128),
   profilePhotoUrl: z.string().url().optional(),
   acceptedDisclaimer: z.literal(true)
 });

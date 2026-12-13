@@ -1,7 +1,7 @@
 import { isSignablePetitionStatus } from "@cap/contracts";
 import { Petition, type PetitionDocument } from "../models/petition.js";
 import { Signature, isDuplicateKeyError } from "../models/signature.js";
-import type { HydratedDocument } from "mongoose";
+import type { HydratedDocument, Types } from "mongoose";
 
 // Signature integrity -- the security-critical part of the petition
 // feature, since an inflatable count makes a petition assert nothing.
@@ -180,7 +180,7 @@ export const withdrawSignature = async (
 
 // Answers false for an anonymous viewer without touching the database.
 export const hasCitizenSigned = async (
-  petitionId: unknown,
+  petitionId: Types.ObjectId,
   citizenId?: string
 ): Promise<boolean> => {
   if (!citizenId) return false;
@@ -191,7 +191,7 @@ export const hasCitizenSigned = async (
 // One $in query for a whole page rather than one per row: a listing of
 // 50 petitions costs a single indexed lookup, not 50.
 export const signedPetitionIds = async (
-  petitionIds: unknown[],
+  petitionIds: Types.ObjectId[],
   citizenId?: string
 ): Promise<Set<string>> => {
   if (!citizenId || petitionIds.length === 0) return new Set();

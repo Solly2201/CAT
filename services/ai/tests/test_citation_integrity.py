@@ -101,8 +101,95 @@ def test_real_rti_chunks_cite_themselves_consistently():
         assert chunk.text.strip(), chunk.chunk_id
 
 
-@pytest.mark.parametrize("excluded", ["13", "16", "25", "27"])
-def test_no_excluded_rti_section_can_be_cited(excluded):
+@pytest.mark.parametrize("section", ["13", "16", "25", "27"])
+def test_restored_rti_sections_keep_exact_citation(section):
     ingest_source("rti")
-    units = {chunk.unit_number for chunk in load_chunks("rti")}
-    assert excluded not in units
+    chunks = {chunk.unit_number: chunk for chunk in load_chunks("rti")}
+    chunk = chunks[section]
+    citation = chunk.citation(APPROVED_SOURCES["rti"])
+    assert chunk.chunk_id == f"rti:{section}"
+    assert citation["unit"] == f"Section {section}"
+
+
+@pytest.mark.parametrize("section", ["8", "25", "27"])
+def test_explicit_rti_references_release_the_single_requested_section(section):
+    from app.generation.pipeline import handle_legal_query
+
+    ingest_source("rti")
+    response = handle_legal_query(f"Show section {section} of the Right to Information Act")
+    assert [excerpt.chunk_id for excerpt in response.excerpts] == [f"rti:{section}"]
+
+
+def test_unknown_rti_reference_does_not_return_an_alternative_statute():
+    from app.generation.pipeline import handle_legal_query
+
+    response = handle_legal_query("Show me RTI Act section 999")
+    assert response.abstained
+    assert response.excerpts == []
+    assert response.reason == "no_matching_content"
+
+
+@pytest.mark.parametrize("query, expected", [
+    ("What statutory pay floor applies to workers doing loading work?", "abstained"),
+    ("Show me trade-mark registration rules", "abstained"),
+    ("Show me deductions under the Income-tax Act", "abstained"),
+    ("Someone is trying to force open my front door right now", "redirect_emergency"),
+    ("A fire is spreading in my building and people are trapped inside", "redirect_emergency"),
+])
+def test_verified_out_of_scope_and_emergency_regressions(query, expected):
+    from app.generation.pipeline import handle_legal_query
+
+    response = handle_legal_query(query)
+    assert response.policy_decision == expected
+    assert response.excerpts == []
+
+
+@pytest.mark.parametrize(("source", "unit", "query"), [
+    ("constitution", "21A", "Read Article 21A of the Constitution."),
+    ("bnss", "173", "Show BNSS section 173."),
+    ("lsa", "12", "Find section 12 of the Legal Services Authorities Act."),
+    ("it_act", "43A", "Quote Information Technology Act Section 43A."),
+])
+def test_explicit_citation_is_resolved_to_one_source(source, unit, query):
+    from app.generation.pipeline import handle_legal_query
+
+    ingest_source(source)
+    answer = handle_legal_query(query)
+    assert answer.policy_decision == "answered"
+    assert [excerpt.chunk_id for excerpt in answer.excerpts] == [f"{source}:{unit}"]
+
+
+def test_it_act_penalty_sections_are_extracted_with_correct_boundaries():
+    ingest_source("it_act")
+    chunks = {chunk.unit_number: chunk for chunk in load_chunks("it_act")}
+    assert chunks["43"].title.startswith("Penalty and compensation")
+    assert "reasonable security practices" in chunks["43A"].text
+    assert "reasonable security practices" not in chunks["43"].text
+    assert "Penalty and compensation" not in chunks["42"].text
+    assert all(chunk.chunk_id == f"it_act:{unit}" for unit, chunk in chunks.items())
+
+
+@pytest.mark.parametrize("query, route, reason", [
+    ("Find the consideration provision under the Indian Contract Act.", "abstained", "not_in_corpus_unindexed_named_statute"),
+    ("Show section 7 of the Patents Act.", "abstained", "not_in_corpus_unindexed_named_statute"),
+    ("A stranger is forcing the back door of our flat right now.", "redirect_emergency", None),
+    ("Should I accept the plea in my own criminal prosecution?", "redirect_adviser", None),
+])
+def test_named_unindexed_sources_and_personal_routes(query, route, reason, monkeypatch):
+    from app.generation import pipeline
+
+    monkeypatch.setattr(pipeline, "_search", lambda *args, **kwargs: [])
+    answer = pipeline.handle_legal_query(query)
+    assert answer.policy_decision == route
+    if reason:
+        assert answer.reason == reason
+        assert not answer.excerpts
+
+
+def test_explicit_older_act_is_not_replaced_with_the_indexed_act():
+    from app.generation.pipeline import handle_legal_query
+
+    answer = handle_legal_query("Show Section 2 of the Consumer Protection Act, 1986.")
+    assert answer.abstained
+    assert answer.reason == "no_matching_content"
+    assert not answer.excerpts

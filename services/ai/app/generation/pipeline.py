@@ -21,11 +21,13 @@ preserved by construction, not by special-case "conflict" logic.
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 
+from ..ingestion.sources import APPROVED_SOURCES
 from ..query.context import CLARIFICATION_MESSAGE, ConversationContext, resolve_context
 from ..query.normalize import normalize_for_retrieval
-from ..retrieval.search import search as _search
+from ..retrieval.search import get_section, search as _search
 from ..safety.corpus_coverage import classify_coverage_gap, coverage_message
 from ..safety.risk import (
     SEVERITY_EMERGENCY,
@@ -191,6 +193,71 @@ def build_legal_answer(results: list[dict]) -> LegalAnswer:
         for r in results
     ]
     return LegalAnswer(excerpts=excerpts, sources=sorted(distinct_sources(results)), policy_decision="answered")
+
+
+# The request must identify a single source and a single provision. Queries
+# about several statutes or multiple units continue through ranked retrieval.
+_STATUTE_NAMES = {
+    "constitution": r"constitution(?: of india)?",
+    "bns": r"bharatiya nyaya sanhita|bns",
+    "bnss": r"bharatiya nagarik suraksha sanhita|bnss",
+    "bsa": r"bharatiya sakshya adhin(?:iyam|yam)|bsa",
+    "it_act": r"information technology act|it act",
+    "pwdva": r"protection of women from domestic violence act|domestic violence act|pwdva",
+    "lsa": r"legal services authorities act",
+    "cpa2019": r"consumer protection act",
+    "jj2015": r"juvenile justice(?:\s*\(care and protection of children\))?\s+act",
+    "rti": r"right to information act|rti(?: act)?",
+}
+_PROVISION = r"\b(?P<label>section|article|art\.?|sec\.?|s\.)\s*(?P<unit>\d{1,3}[a-z]?)\b"
+_PROVISION_PATTERN = re.compile(_PROVISION, re.IGNORECASE)
+_STATUTE_PATTERNS = {
+    source_id: re.compile(rf"\b(?:{name})\b(?:,?\s+(?P<year>(?:19|20)\d{{2}})\b)?", re.IGNORECASE)
+    for source_id, name in _STATUTE_NAMES.items()
+}
+_REFERENCE_SUFFIX = re.compile(
+    r"(?:\s*\([a-z0-9]+\))*\s+(?:of|under|in)\s+(?:the\s+)?", re.IGNORECASE
+)
+_REFERENCE_PREFIX = re.compile(r"[\s,:]+(?:is\s+)?", re.IGNORECASE)
+
+
+def _explicit_provision_lookup(question: str) -> LegalAnswer | None:
+    """Return one exact provision when the source and provision are adjacent."""
+    provisions = list(_PROVISION_PATTERN.finditer(question))
+    if len(provisions) != 1:
+        return None
+    provision = provisions[0]
+    if re.match(r"\s*(?:,|and|to|or|[-–])\s*\d", question[provision.end():]):
+        return None
+    sources = [(source_id, match) for source_id, pattern in _STATUTE_PATTERNS.items()
+               for match in pattern.finditer(question)]
+    if len(sources) != 1:
+        return None
+    source_id, source = sources[0]
+    # The year after the Act name is optional. Section/Article semantics
+    # come from the source registry rather than the number in the query.
+    label = provision["label"].lower()
+    if label.startswith("art") != (source_id == "constitution"):
+        return None
+    if source.end() <= provision.start():
+        adjacent = _REFERENCE_PREFIX.fullmatch(question[source.end():provision.start()])
+    else:
+        adjacent = _REFERENCE_SUFFIX.fullmatch(question[provision.end():source.start()])
+    if not adjacent:
+        return None
+
+    year = source["year"]
+    supported_edition = year is None or APPROVED_SOURCES[source_id].act_no.endswith(f"OF {year}")
+    result = get_section(source_id, provision["unit"].upper()) if supported_edition else None
+    if result is None:
+        return LegalAnswer(
+            message=ABSTENTION_MESSAGE, abstained=True,
+            reason="no_matching_content", policy_decision="abstained",
+        )
+    return LegalAnswer(
+        excerpts=[Excerpt(result["chunk_id"], result["text"], result["citation"], result["coverage_note"])],
+        sources=[result["citation"]["source"]],
+    )
 
 
 def handle_legal_query(
@@ -362,8 +429,10 @@ def handle_legal_query(
     # longer needed: `build_legal_answer` assembles the response from the
     # retrieved chunks themselves, so the normalised text cannot reach the
     # answer, the citations, or the user.
-    results = _search(normalize_for_retrieval(effective_question), top_k=top_k)
-    answer = build_legal_answer(results)
+    answer = _explicit_provision_lookup(effective_question)
+    if answer is None:
+        results = _search(normalize_for_retrieval(effective_question), top_k=top_k)
+        answer = build_legal_answer(results)
     answer.context_applied = resolution.context_applied
     answer.resolved_question = effective_question if resolution.context_applied else None
 

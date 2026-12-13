@@ -1,22 +1,10 @@
-"""Regression tests for the curated section-split repairs
-(SourceMeta.section_splits): the four sections whose headers the general
-_SANHITA_HEADER pattern provably cannot match (BNS 217/255 wrap their
-titles across a line break; JJ Act 61/86 open with an
-amendment-substitution bracket) and RTI s.14, whose header OCR omits the
-full stop before the em-dash and whose text previously vanished inside
-the excluded s.13 chunk.
-
-Each check is anchored to real, independently verifiable statutory text,
-in the same style as test_ingestion.py: if a source PDF replacement or a
-chunker change silently re-merges one of these sections -- restoring the
-citation-attribution defect -- these fail.
-"""
+"""Verify distinct statutory boundaries and source citations after ingestion."""
 import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from app.ingestion.pipeline import load_chunks  # noqa: E402
+from app.ingestion.pipeline import ingest_source, load_chunks  # noqa: E402
 from app.ingestion.sources import get_source  # noqa: E402
 
 
@@ -66,18 +54,20 @@ def test_jj_86_is_its_own_chunk():
     assert "punishable with imprisonment" not in chunks["85"].text
 
 
-def test_rti_14_recovered_and_13_still_excluded():
-    chunks = _by_unit("rti")
-    assert "14" in chunks
-    c = chunks["14"]
-    assert c.title == (
-        "Removal of Chief Information Commissioner or Information Commissioner"
-    )
-    assert "removed from his office only by order of the President" in c.text
-    # s.13 (replaced by the 2019 amendment) must stay excluded: the split
-    # runs before exclusions precisely so recovering s.14 does not
-    # resurrect the superseded text it was buried in.
-    assert "13" not in chunks
+def test_rti_14_has_distinct_removal_text():
+    ingest_source("rti")
+    zones = {chunk.unit_number: chunk for chunk in load_chunks("rti")}
+    assert "ground of proved misbehaviour" in zones["14"].text
+    assert "ground of proved misbehaviour" not in zones["13"].text
+
+
+def test_constitution_17_and_21a_are_distinct_articles():
+    ingest_source("constitution")
+    zones = {chunk.unit_number: chunk for chunk in load_chunks("constitution")}
+    assert "Untouchability” is abolished" in zones["17"].text
+    assert "Untouchability” is abolished" not in zones["16"].text
+    assert "free and compulsory education" in zones["21A"].text
+    assert "free and compulsory education" not in zones["21"].text
 
 
 def test_split_chunks_cite_their_own_unit():

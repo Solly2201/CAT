@@ -1,7 +1,7 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
 import multer from "multer";
 import rateLimit from "express-rate-limit";
-import { isValidObjectId, type FilterQuery, type SortOrder } from "mongoose";
+import { isValidObjectId, type QueryFilter, type SortOrder } from "mongoose";
 import {
   civicMediaAllowedMimeTypes,
   civicMediaMaxBytes,
@@ -248,7 +248,7 @@ civicRouter.get(
       const query = civicQueueQuerySchema.parse(request.query);
       const now = new Date();
 
-      const filter: FilterQuery<CivicReportDocument> = {};
+      const filter: QueryFilter<CivicReportDocument> = {};
       if (query.status) filter.status = query.status;
       if (query.category) filter.category = query.category;
       if (query.priority) filter.priority = query.priority;

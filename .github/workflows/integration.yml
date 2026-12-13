@@ -33,37 +33,26 @@ jobs:
       - name: Report image sizes
         run: docker images --format '{{.Repository}}:{{.Tag}} {{.Size}}' | sort
 
-      # --- Retrieval artifacts ------------------------------------------
-      # docker-compose.yml mounts ./services/ai/data into the AI container
-      # read-only, so data/index, data/models/m12_run2 and the corpus
-      # chunk files have to exist on the runner *before* `docker compose
-      # up`. None of them are committed (a ~90 MB model binary and the
-      # index are build artifacts, per .gitignore and the README's
-      # deployment section), which is why a clean checkout used to boot
-      # an AI service whose warm-up died on a missing index_manifest.json
-      # and answered every legal question with a 503.
-      #
-      # CI never rebuilds any of this. m12_run2 is the frozen, already-
-      # validated production fine-tune (see the M13 section of
-      # docs/RETRIEVAL_EVALUATION.md), so the exact production files --
-      # model, hybrid index, and the chunk text the index cites -- are
-      # published once as a GitHub Release asset and downloaded here,
-      # pinned by SHA-256. A checksum mismatch fails the job immediately:
-      # no retraining in CI, no fallback model, no cache substitute.
-      - name: Download the frozen m12_run2 retrieval artifact
+      # Reuse only the published encoder. The archived index and chunks
+      # describe the historical corpus and cannot validate this revision.
+      - name: Extract verified frozen encoder
         env:
           ASSET_URL: https://github.com/Solly2201/CAT/releases/download/m12_run2-retrieval-v1/cat-retrieval-m12_run2.tar.gz
           EXPECTED_SHA256: 9b964c2b21de8707dfd5f19fa9f518ca6d94f31d6b067c1176c26493b7832ace
+          EXPECTED_WEIGHTS_SHA256: d61d077b4287c2cd1075045dccec0139981751fc1125e1bcd92dc29e0a0ce801
         run: |
           curl -fSL --retry 5 --retry-all-errors -o retrieval-artifact.tar.gz "$ASSET_URL"
-          actual=$(sha256sum retrieval-artifact.tar.gz | cut -d' ' -f1)
-          if [ "$actual" != "$EXPECTED_SHA256" ]; then
-            echo "::error::retrieval artifact checksum mismatch: expected $EXPECTED_SHA256, got $actual"
-            exit 1
-          fi
-          echo "sha256 verified: $actual"
-          tar -xzf retrieval-artifact.tar.gz -C services/ai/data
+          printf '%s  %s\n' "$EXPECTED_SHA256" retrieval-artifact.tar.gz | sha256sum --check -
+          tar -xzf retrieval-artifact.tar.gz --wildcards -C services/ai/data 'models/m12_run2*'
+          printf '%s  %s\n' "$EXPECTED_WEIGHTS_SHA256" services/ai/data/models/m12_run2/model.safetensors | sha256sum --check -
           rm retrieval-artifact.tar.gz
+
+      - name: Build index from the checked-out corpus
+        run: |
+          docker compose run --rm --no-deps --user "$(id -u):$(id -g)" \
+            -v "$PWD/services/ai/data:/app/data:rw" \
+            -v "$PWD/services/ai/scripts:/app/scripts:ro" \
+            --entrypoint python ai scripts/ingest_corpus.py
 
       # build_index() degrades to lexical-only rather than failing when
       # the dense layer cannot be built (missing weights, no network), and
@@ -92,6 +81,7 @@ jobs:
             exit 1
           fi
           test -f "$DENSE_EMBEDDING_MODEL/model.safetensors"
+          test "$(jq -r '.chunk_count' "$manifest")" = 1840
           echo "index: mode=$mode model=$model dim=$dim"
 
       - name: Start the stack
