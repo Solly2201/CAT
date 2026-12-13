@@ -1,0 +1,6 @@
+{
+ "emergency_low": 0.72,
+ "emergency_high": 0.91,
+ "adviser": 0.15,
+ "rule": "Selected on pooled validation (val_auth, development sets, retrieval benchmark), never on Confirmation3: smallest 0.01-grid value with benign false-route rate <=1% (emergency_low, adviser) or <=0.5% (emergency_high)."
+}

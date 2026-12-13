@@ -75,6 +75,10 @@ services:
       # fine-tuned artifact under the mounted data/ directory -- see the
       # M13 section of docs/RETRIEVAL_EVALUATION.md.
       DENSE_EMBEDDING_MODEL: ${DENSE_EMBEDDING_MODEL:-data/models/m12_run2}
+      # Safety routing: deterministic | hybrid | semantic (app/safety/routing.py).
+      # Hybrid needs data/models/e5-small-v2; without it the service falls
+      # back to the deterministic rules and reports the error in /health.
+      SAFETY_ROUTING_MODE: ${SAFETY_ROUTING_MODE:-deterministic}
     volumes:
       # data/index and data/legal-corpus are build artifacts (gitignored,
       # rebuilt by scripts/ingest_corpus.py), so they are mounted rather
