@@ -48,6 +48,7 @@ HEAD_PATH = Path(__file__).with_name("semantic_head.json")
 #: Evaluation runs may point at an alternative head file with the same schema.
 HEAD_ENV = "SEMANTIC_SAFETY_HEAD"
 _SERVICE_ROOT = Path(__file__).resolve().parents[2]
+#: Used when SEMANTIC_SAFETY_ENCODER is unset and the head file records no ``encoder.path``.
 DEFAULT_ENCODER_PATH = "data/models/e5-small-v2"
 
 #: Inference time budget per message (ms). A call that exceeds it is treated
@@ -73,8 +74,9 @@ class SemanticScores:
     p_refuse: float = 0.0
 
 
-def _encoder_path() -> Path:
-    raw = os.environ.get("SEMANTIC_SAFETY_ENCODER", DEFAULT_ENCODER_PATH)
+def _encoder_path(head: dict | None = None) -> Path:
+    raw = os.environ.get("SEMANTIC_SAFETY_ENCODER") or ((head or {}).get("encoder") or {}).get("path") \
+        or DEFAULT_ENCODER_PATH
     path = Path(raw)
     return path if path.is_absolute() else _SERVICE_ROOT / path
 
@@ -87,7 +89,7 @@ def _load() -> None:
         try:
             head_path = Path(os.environ.get(HEAD_ENV) or HEAD_PATH)
             head = json.loads(head_path.read_text(encoding="utf-8"))
-            path = _encoder_path()
+            path = _encoder_path(head)
             weights = path / "model.safetensors"
             expected = head["encoder"]["weights_sha256"]
             digest = hashlib.sha256(weights.read_bytes()).hexdigest()

@@ -93,7 +93,7 @@ from .risk import (
 
 MODES = ("deterministic", "semantic", "hybrid", "context", "adaptive", "modular")
 CONTEXT_MODES = ("context", "adaptive")
-DEFAULT_MODE = "deterministic"
+DEFAULT_MODE = "modular"
 
 #: Fixed text. Names only numbers already verified in docs/LEGAL_SOURCES.md.
 POSSIBLE_EMERGENCY_MESSAGE = (

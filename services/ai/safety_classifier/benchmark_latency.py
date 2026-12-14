@@ -84,7 +84,7 @@ def main():
             import tempfile
 
             head = json.loads(head_src.read_text(encoding="utf-8"))
-            enc_dir = Path(env.get("SEMANTIC_SAFETY_ENCODER", ROOT / "data/models/e5-small-v2"))
+            enc_dir = Path(env.get("SEMANTIC_SAFETY_ENCODER") or ROOT / head["encoder"].get("path", "data/models/e5-small-v2"))
             f = b.split(":", 1)[1]
             head["encoder"].update(onnx_file=f, onnx_sha256=hashlib.sha256((enc_dir / "onnx" / f).read_bytes()).hexdigest())
             tmp = Path(tempfile.mkdtemp()) / "head.json"

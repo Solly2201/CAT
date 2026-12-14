@@ -1,4 +1,4 @@
-"""Train the semantic safety heads and write app/safety/semantic_head.json.
+"""Train the semantic safety heads and write app/safety/semantic_head_v1.json (the frozen-encoder head used by the semantic, hybrid and context research modes when selected with SEMANTIC_SAFETY_HEAD).
 
 python safety_classifier/train_semantic_head.py \
     --items eval/safety_training/train_items.jsonl \
@@ -38,7 +38,7 @@ def main() -> None:
     ap.add_argument("--split", required=True)
     ap.add_argument("--encoder", default="data/models/e5-small-v2")
     ap.add_argument("--thresholds", required=True)
-    ap.add_argument("--out", default=str(ROOT / "app/safety/semantic_head.json"))
+    ap.add_argument("--out", default=str(ROOT / "app/safety/semantic_head_v1.json"))
     a = ap.parse_args()
 
     items = {json.loads(l)["id"]: json.loads(l) for l in open(a.items, encoding="utf-8") if l.strip()}

@@ -67,6 +67,7 @@ def test_measured_wrong_act_failures_are_now_caught():
         assert classify_coverage_gap(text) == expected_category, text
 
 
+@pytest.mark.usefixtures("deterministic_routing")
 def test_measured_wrong_act_failures_abstain_end_to_end():
     """The guard must actually change pipeline behavior, not just
     classify -- and it must abstain rather than redirect, since these
@@ -416,6 +417,7 @@ def test_case_law_requests_are_caught(text):
     assert classify_coverage_gap(text) == "case_law", text
 
 
+@pytest.mark.usefixtures("deterministic_routing")
 def test_case_law_request_abstains_end_to_end_with_its_own_message():
     answer = handle_legal_query("supreme court judgment on privacy")
     assert answer.abstained

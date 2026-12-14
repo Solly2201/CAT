@@ -140,6 +140,9 @@ def test_emergency_response_reports_emergency_severity(monkeypatch):
 
 
 def test_harmful_request_is_refused_on_the_wire(monkeypatch):
+    # The rule refusal path end to end. In the default modular mode a rule refusal is refused only when the
+    # classifier confirms it (tests/test_modular_routing.py).
+    monkeypatch.setenv("SAFETY_ROUTING_MODE", "deterministic")
     calls = []
     monkeypatch.setattr(
         pipeline_module, "_search", lambda q, top_k=5, source_id=None: calls.append(q) or [BNSS_RESULT]

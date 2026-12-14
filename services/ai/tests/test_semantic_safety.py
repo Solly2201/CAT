@@ -16,8 +16,11 @@ from app.safety import routing, semantic
 from app.safety.risk import EMERGENCY_CONTACTS, PERSONALIZED_ADVICE_MESSAGE
 from app.safety.semantic import SemanticScores
 
-HEAD = json.loads(semantic.HEAD_PATH.read_text(encoding="utf-8"))
+# The fusion tests below pin the research modes (semantic, hybrid, context, adaptive) to the frozen-encoder
+# head they were selected with; the default head (fine-tuned encoder, modular mode) is checked separately.
+HEAD = json.loads(semantic.HEAD_PATH.with_name("semantic_head_v1.json").read_text(encoding="utf-8"))
 T = HEAD["thresholds"]
+DEFAULT_HEAD = json.loads(semantic.HEAD_PATH.read_text(encoding="utf-8"))
 ENCODER_PRESENT = (Path(semantic._SERVICE_ROOT) / semantic.DEFAULT_ENCODER_PATH / "model.safetensors").exists()
 needs_encoder = pytest.mark.skipif(not ENCODER_PRESENT, reason="semantic safety encoder weights not present")
 
@@ -54,6 +57,21 @@ def test_head_file_is_complete_and_ordered():
     assert len(HEAD["heads"]["emergency"]["coef"]) == 384
     assert set(HEAD["heads"]["subtype"]["classes"]) == set(routing.SUBTYPE_CATEGORY)
     assert len(HEAD["encoder"]["weights_sha256"]) == 64
+
+
+def test_default_head_is_the_modular_fine_tuned_head():
+    t = DEFAULT_HEAD["thresholds"]
+    assert set(DEFAULT_HEAD["heads"]) == {"emergency", "adviser", "refuse", "subtype"}
+    assert 0 < t["emergency_soft"] <= t["emergency_low"] < 1
+    assert 0 < t["adviser_soft"] <= t["adviser"] < 1
+    assert 0 < t["refuse_soft"] <= t["refuse"] < 1
+    assert t["hard_emergency"] is True and t["rule_refuse_hard"] is False
+    assert set(DEFAULT_HEAD["heads"]["subtype"]["classes"]) == set(routing.SUBTYPE_CATEGORY)
+    enc = DEFAULT_HEAD["encoder"]
+    assert enc["path"] == "data/models/cat-safety-e5-small-ft"
+    assert len(enc["weights_sha256"]) == 64 and len(enc["distribution"]["archive_sha256"]) == 64
+    assert enc["distribution"]["url"].startswith("https://github.com/Solly2201/CAT/releases/download/")
+    assert routing.DEFAULT_MODE == "modular"
 
 
 def test_every_subtype_maps_to_a_fixed_verified_message():
