@@ -6,6 +6,7 @@ import type {
 } from "@cap/contracts";
 import type { HydratedDocument } from "mongoose";
 import type { PetitionDocument } from "../models/petition.js";
+import { maskPii } from "./pii.js";
 
 // Maps a stored petition onto the shared public contracts. Which shape a
 // route picks is a disclosure decision: the summary carries no
@@ -21,7 +22,15 @@ import type { PetitionDocument } from "../models/petition.js";
 
 export type PetitionViewer = {
   role: UserRole;
+  userId?: string;
 };
+
+// Personal identifiers typed into a petition are masked for everyone except
+// its author and staff (see lib/pii.ts); the stored text is unchanged.
+const seesUnmasked = (petition: Pick<PetitionDocument, "creatorId">, viewer?: PetitionViewer): boolean =>
+  viewer?.role === "AUTHORITY" ||
+  viewer?.role === "ADMIN" ||
+  (viewer?.userId !== undefined && String(petition.creatorId) === viewer.userId);
 
 const canSeeActorIdentity = (viewer?: PetitionViewer): boolean =>
   viewer?.role === "AUTHORITY" || viewer?.role === "ADMIN";
@@ -32,10 +41,11 @@ const safeCount = (value: number): number => (Number.isFinite(value) && value > 
 
 export const toPetitionSummary = (
   petition: HydratedDocument<PetitionDocument>,
-  hasSigned = false
+  hasSigned = false,
+  viewer?: PetitionViewer
 ): PetitionSummary => ({
   id: petition.id,
-  title: petition.title,
+  title: seesUnmasked(petition, viewer) ? petition.title : maskPii(petition.title),
   category: petition.category,
   status: petition.status,
   creatorName: petition.creatorName,
@@ -70,9 +80,9 @@ export const toPublicPetition = (
   });
 
   return {
-    ...toPetitionSummary(petition, hasSigned),
+    ...toPetitionSummary(petition, hasSigned, viewer),
     creatorId: String(petition.creatorId),
-    description: petition.description,
+    description: seesUnmasked(petition, viewer) ? petition.description : maskPii(petition.description),
     history
   };
 };

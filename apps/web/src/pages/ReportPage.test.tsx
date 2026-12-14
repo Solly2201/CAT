@@ -217,7 +217,8 @@ describe("ReportPage duplicate handling", () => {
             category: "pothole",
             status: "UNDER_REVIEW",
             distanceMeters: 42,
-            createdAt: "2026-08-15T09:00:00.000Z"
+            createdAt: "2026-08-15T09:00:00.000Z",
+            match: "likely_duplicate"
           }
         ]
       }
@@ -234,6 +235,7 @@ describe("ReportPage duplicate handling", () => {
     await waitFor(() => expect(screen.getByText("Is this the same problem?")).toBeTruthy());
     expect(screen.getByText("Big pothole near college gate")).toBeTruthy();
     expect(screen.getByText(/about 42 m from your location/)).toBeTruthy();
+    expect(screen.getByText("Likely the same problem")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Submit my report anyway/ })).toBeTruthy();
     // The citizen has not been navigated anywhere; nothing was created.
     expect(screen.queryByText("Report detail screen")).toBeNull();

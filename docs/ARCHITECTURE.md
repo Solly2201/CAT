@@ -473,7 +473,9 @@ GET /reports/:id"]
 
 **Ownership is derived, never declared.** `reporterId` comes from the verified JWT; it is not part of the input schema, so a client-supplied value is dropped rather than trusted. Status and priority are likewise server-set. A citizen requesting another citizen's report receives **404 rather than 403**, so the API does not disclose which report ids exist; AUTHORITY and ADMIN may read any report, since they must act on them in a later milestone.
 
-**Media privacy.** A phone photo's EXIF block routinely carries GPS coordinates and device identity — information the citizen did not choose to publish by attaching a picture. `services/api/src/lib/image-sanitize.ts` therefore strips metadata *before* anything is persisted: the original bytes never reach disk. It walks the JPEG/PNG container (dropping APPn/COM segments and `tEXt`/`zTXt`/`iTXt`/`eXIf`/`tIME` chunks) without decoding or re-encoding pixels, and adds no image-processing dependency. Files are identified by magic bytes, not by the client's `Content-Type`, and the two must agree. Storage names are always server-generated; a client filename is only ever a sanitised decorative suffix, never a path. This is metadata removal only — **face and number-plate masking are a later milestone**, and this layer is not a substitute for them.
+**Media privacy.** A phone photo's EXIF block routinely carries GPS coordinates and device identity — information the citizen did not choose to publish by attaching a picture. `services/api/src/lib/image-sanitize.ts` therefore strips metadata *before* anything is persisted: the original bytes never reach disk. It walks the JPEG/PNG container (dropping APPn/COM segments and `tEXt`/`zTXt`/`iTXt`/`eXIf`/`tIME` chunks) without decoding or re-encoding pixels, and adds no image-processing dependency. Files are identified by magic bytes, not by the client's `Content-Type`, and the two must agree. Storage names are always server-generated; a client filename is only ever a sanitised decorative suffix, never a path. One value is carried over: the EXIF Orientation tag, re-emitted as a minimal EXIF block holding nothing else, so a portrait phone photo is not displayed on its side. This is metadata removal only — **face and number-plate masking are a later milestone**, and this layer is not a substitute for them.
+
+**Nearby reports.** Before a report is created, same-category reports nearby are returned as a warning the citizen may override, each labelled: *likely the same problem* (within 60 m and 7 days), *fixed earlier and possibly back* (a RESOLVED report within 60 m, looked up over 180 days) or *nearby* (within 200 m and 30 days). The 60 m / 7 day boundary was the widest rule that kept pair precision at or above 0.95 on an authored evaluation set. Nothing is linked or merged, and other citizens' titles are PII-masked in the warning.
 
 Media is not public: `GET /api/civic/reports/:id/media/:mediaId` applies the same ownership rule as the report, so the URL is not a capability. The web app fetches it with its bearer token (`components/AuthedImage.tsx`) rather than through a plain `<img src>`.
 
@@ -620,12 +622,15 @@ Reading is public and acting is not: `optionalAuth` (`services/api/src/middlewar
 | --- | --- | --- |
 | `POST` | `/api/petitions` | CITIZEN |
 | `GET` | `/api/petitions` | public (`optionalAuth`) |
+| `POST` | `/api/petitions/similar` | any signed-in account |
 | `GET` | `/api/petitions/mine` | any signed-in account (`created` \| `signed`) |
 | `GET` | `/api/petitions/authority` | AUTHORITY, ADMIN |
 | `GET` | `/api/petitions/:id` | public (`optionalAuth`) |
 | `POST` | `/api/petitions/:id/signatures` | CITIZEN |
 | `DELETE` | `/api/petitions/:id/signatures/me` | CITIZEN |
 | `POST` | `/api/petitions/:id/transitions` | any signed-in account — the transition table decides |
+
+`/similar` returns up to three open petitions in the same category whose wording is close to a draft (character 3-5 gram TF-IDF cosine >= 0.278, `services/api/src/lib/text-similarity.ts`), so a citizen can sign an existing petition instead of publishing a near-copy. It only suggests: petitions with the opposite aim or for a different ward can read alike, so nothing is merged, blocked or linked. Personal identifiers typed into a petition (mobile numbers, e-mail, Aadhaar with a valid checksum, PAN, vehicle numbers, UPI IDs) are masked for every viewer except its author and staff (`services/api/src/lib/pii.ts`); the stored text is unchanged.
 
 `/mine` and `/authority` are declared before `/:id` so neither literal segment is ever parsed as a petition id, and every id goes through one `objectIdParam` narrowing helper so a malformed value never reaches a database call. Staff are refused both creation and signing **by role**, because the authority is the body being petitioned and its own petitions or signatures would corrupt exactly the signal it is meant to read.
 

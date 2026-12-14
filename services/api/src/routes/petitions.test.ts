@@ -819,3 +819,62 @@ describe("GET /api/petitions — free-text search", () => {
     expect(petitionModel.find.mock.calls[0][0].$or).toBeUndefined();
   });
 });
+
+describe("POST /api/petitions/similar", () => {
+  const similar = (body: Record<string, unknown>, token: string | null = otherCitizenToken) => {
+    const r = request(createApp()).post("/api/petitions/similar");
+    return (token ? r.set("Authorization", `Bearer ${token}`) : r).send(body);
+  };
+  const pool = [
+    fakePetition({ id: "64b7f9c2e1a2b3c4d5e6fb01", _id: "64b7f9c2e1a2b3c4d5e6fb01" }),
+    fakePetition({
+      id: "64b7f9c2e1a2b3c4d5e6fb02",
+      _id: "64b7f9c2e1a2b3c4d5e6fb02",
+      title: "Build a new bus depot in Ward 3",
+      description: "Ward 3 needs a depot for city buses so that buses can be parked off the main road at night."
+    }),
+    fakePetition({
+      id: "64b7f9c2e1a2b3c4d5e6fb03",
+      _id: "64b7f9c2e1a2b3c4d5e6fb03",
+      title: "Plant trees along the lake promenade",
+      description: "The promenade has no shade at all and walkers suffer in the summer afternoons."
+    })
+  ];
+
+  it("requires sign-in", async () => {
+    const response = await similar({ category: "transport", title: "Evening bus on route 14" }, null);
+    expect(response.status).toBe(401);
+  });
+
+  it("suggests the petition asking for the same thing, without merging anything", async () => {
+    petitionModel.find.mockReturnValue(query(pool));
+    const response = await similar({
+      category: "transport",
+      title: "Bring back the evening bus on route 14",
+      description: "Since June there is no late bus on route 14 and night shift workers walk home on a dark road."
+    });
+    expect(response.status).toBe(200);
+    expect(response.body.petitions[0].id).toBe("64b7f9c2e1a2b3c4d5e6fb01");
+    expect(response.body.petitions[0].similarity).toBeGreaterThanOrEqual(0.278);
+    expect(response.body.petitions.map((p: { id: string }) => p.id)).not.toContain("64b7f9c2e1a2b3c4d5e6fb03");
+    // Only same-category petitions still open to signatures are considered.
+    expect(petitionModel.find).toHaveBeenCalledWith({ category: "transport", status: { $in: ["OPEN", "UNDER_REVIEW"] } });
+    expect(petitionModel.create).not.toHaveBeenCalled();
+    expect(petitionModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    // Summary shape only: no description or creator id.
+    expect(response.body.petitions[0].description).toBeUndefined();
+    expect(response.body.petitions[0].creatorId).toBeUndefined();
+  });
+
+  it("returns nothing when no petition is close enough", async () => {
+    petitionModel.find.mockReturnValue(query(pool));
+    const response = await similar({ category: "transport", title: "Ban loudspeakers after 10 pm near hospitals" });
+    expect(response.status).toBe(200);
+    expect(response.body.petitions).toEqual([]);
+  });
+
+  it("rejects an unknown category or extra fields", async () => {
+    expect((await similar({ category: "space", title: "Bus route" })).status).toBe(400);
+    expect((await similar({ category: "transport", title: "Bus route", creatorId: CREATOR_ID })).status).toBe(400);
+  });
+});

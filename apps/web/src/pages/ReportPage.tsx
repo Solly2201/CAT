@@ -19,6 +19,14 @@ import {
 import { SiteShell } from "../components/SiteShell";
 import { api, apiErrorMessage } from "../lib/api";
 
+// Suggestions only: the citizen decides whether their report is the same
+// problem. Nothing is linked or merged.
+const duplicateMatchLabels: Record<string, string> = {
+  likely_duplicate: "Likely the same problem",
+  possible_recurrence: "Fixed earlier - may have come back",
+  nearby: "Nearby"
+};
+
 type GeoState = "idle" | "locating" | "denied" | "unsupported";
 
 /** The API's machine-readable duplicate answer, when the error carries one. */
@@ -275,6 +283,9 @@ export function ReportPage() {
               <ul className="mt-3 space-y-2">
                 {potentialDuplicates.map((duplicate) => (
                   <li key={duplicate.id} className="rounded-lg border border-ink/10 bg-parchment px-3 py-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-ink/70">
+                      {duplicateMatchLabels[duplicate.match] ?? duplicateMatchLabels.nearby}
+                    </p>
                     <p className="font-semibold">{duplicate.title}</p>
                     <p className="text-xs text-ink/60">
                       {civicCategoryLabels[duplicate.category]} &middot; {civicStatusLabels[duplicate.status]}{" "}

@@ -2,7 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [master, main]
+    # Research and feature branches are validated before they are merged,
+    # not only once a pull request is opened.
+    branches: [master, main, "research/**", "feature/**"]
   pull_request:
 
 permissions:
@@ -77,3 +79,24 @@ jobs:
       # offline research workflow, not a per-commit check.
       - run: python -m pytest tests/ -q
         working-directory: services/ai
+
+  docker-images:
+    name: Build container images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Builds every image docker-compose.yml deploys. Model weights, the
+      # index and the corpus are mounted at run time, so the build needs
+      # none of them.
+      - name: API image
+        run: docker build -f services/api/Dockerfile -t cap-api:ci .
+      - name: Web image
+        run: docker build -f apps/web/Dockerfile -t cap-web:ci .
+      - name: AI service image
+        run: docker build -t cap-ai:ci services/ai
+      - name: MongoDB and Redis images
+        run: |
+          docker build -t cap-mongo:ci infra/mongo
+          docker build -t cap-redis:ci infra/redis
+      - name: AI image imports its application
+        run: docker run --rm --entrypoint python cap-ai:ci -c "import app.main"

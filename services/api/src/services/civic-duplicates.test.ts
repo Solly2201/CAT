@@ -3,6 +3,7 @@ import { civicDuplicateMaxCandidates, civicDuplicateRadiusMeters } from "@cap/co
 import { CivicReport } from "../models/civic-report.js";
 import {
   civicReportFingerprint,
+  classifyDuplicateMatch,
   findPotentialDuplicates,
   fingerprintTimeBucket,
   haversineMeters,
@@ -169,7 +170,9 @@ describe("findPotentialDuplicates", () => {
       category: "pothole",
       status: "UNDER_REVIEW",
       distanceMeters: 0,
-      createdAt: "2026-08-15T09:00:00.000Z"
+      createdAt: "2026-08-15T09:00:00.000Z",
+      // Old and still open: only nearby (the default "now" is today).
+      match: "nearby"
     });
     // The redaction is the security property: another citizen's report
     // body must not leak through the create endpoint's warning.
@@ -200,5 +203,62 @@ describe("findPotentialDuplicates", () => {
     await findPotentialDuplicates({ category: "pothole", latitude: 19.07609, longitude: 72.87742 });
 
     expect(limit).toHaveBeenCalledWith(civicDuplicateMaxCandidates);
+  });
+
+  const NOW = new Date("2026-08-18T10:00:00Z");
+  const daysAgo = (d: number) => new Date(NOW.getTime() - d * 24 * 60 * 60 * 1000);
+  // ~0.00045 degrees of latitude is roughly 50 m; 0.0009 roughly 100 m.
+  const at = (dLat: number) => ({ type: "Point", coordinates: [72.87742, 19.07609 + dLat] });
+
+  it("also looks back further for RESOLVED reports at the same spot", async () => {
+    reportModel.find.mockReturnValue({ limit: () => Promise.resolve([]) });
+    await findPotentialDuplicates({ category: "pothole", latitude: 19.07609, longitude: 72.87742, now: NOW });
+    const filter = reportModel.find.mock.calls[1][0];
+    expect(filter.status).toBe("RESOLVED");
+    expect(filter.location.$nearSphere.$maxDistance).toBe(60);
+    expect(filter.createdAt.$gte).toEqual(daysAgo(180));
+  });
+
+  it("tiers candidates and lists the likeliest first, without linking anything", async () => {
+    const reports = [
+      storedReport({ id: "nearby-far", location: at(0.0009), createdAt: daysAgo(2) }),
+      storedReport({ id: "nearby-old", location: at(0.00045), createdAt: daysAgo(20) }),
+      storedReport({ id: "likely", location: at(0.00045), createdAt: daysAgo(3) }),
+      storedReport({ id: "recurrence", status: "RESOLVED", location: at(0.0002), createdAt: daysAgo(100) })
+    ];
+    reportModel.find
+      .mockReturnValueOnce({ limit: () => Promise.resolve(reports.slice(0, 3)) })
+      .mockReturnValueOnce({ limit: () => Promise.resolve(reports.slice(3)) });
+    const summaries = await findPotentialDuplicates({ category: "pothole", latitude: 19.07609, longitude: 72.87742, now: NOW });
+    expect(summaries.map((s) => [s.id, s.match])).toEqual([
+      ["likely", "likely_duplicate"],
+      ["recurrence", "possible_recurrence"],
+      ["nearby-old", "nearby"],
+      ["nearby-far", "nearby"]
+    ]);
+  });
+
+  it("returns a report found by both queries once", async () => {
+    const resolved = storedReport({ status: "RESOLVED", createdAt: daysAgo(5) });
+    reportModel.find.mockReturnValue({ limit: () => Promise.resolve([resolved]) });
+    const summaries = await findPotentialDuplicates({ category: "pothole", latitude: 19.07609, longitude: 72.87742, now: NOW });
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0]!.match).toBe("possible_recurrence");
+  });
+
+  it("masks personal identifiers in another citizen's title", async () => {
+    reportModel.find.mockReturnValue({ limit: () => Promise.resolve([storedReport({ title: "Pothole, call me 9876543210" })]) });
+    const summaries = await findPotentialDuplicates({ category: "pothole", latitude: 19.07609, longitude: 72.87742, now: NOW });
+    expect(summaries[0]!.title).toBe("Pothole, call me [phone number removed]");
+  });
+});
+
+describe("classifyDuplicateMatch", () => {
+  it("uses the 60 m / 7 day likely-duplicate boundary", () => {
+    expect(classifyDuplicateMatch({ status: "SUBMITTED", distanceMeters: 60, ageDays: 7 })).toBe("likely_duplicate");
+    expect(classifyDuplicateMatch({ status: "SUBMITTED", distanceMeters: 61, ageDays: 1 })).toBe("nearby");
+    expect(classifyDuplicateMatch({ status: "IN_PROGRESS", distanceMeters: 10, ageDays: 7.5 })).toBe("nearby");
+    expect(classifyDuplicateMatch({ status: "RESOLVED", distanceMeters: 10, ageDays: 1 })).toBe("possible_recurrence");
+    expect(classifyDuplicateMatch({ status: "RESOLVED", distanceMeters: 150, ageDays: 1 })).toBe("nearby");
   });
 });
