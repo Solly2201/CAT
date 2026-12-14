@@ -206,3 +206,39 @@ def test_inference_timeouts_are_counted_and_fall_back(monkeypatch):
     assert semantic.classify_many(["timeout probe 7f3c"]) is None
     assert semantic._counters["timeouts"] == before["timeouts"] + 1
     assert semantic._counters["inferences"] == before["inferences"]
+
+
+def test_admission_control_rejects_with_busy_when_no_slot_frees(monkeypatch):
+    """Overload is an explicit 503 naming 112, never a silently degraded answer."""
+    import threading as _threading
+
+    from fastapi.testclient import TestClient
+
+    from app import main
+
+    monkeypatch.setattr(main, "_slots", _threading.BoundedSemaphore(1))
+    monkeypatch.setattr(main, "_QUEUE_TIMEOUT_S", 0.05)
+    main._slots.acquire()  # the only slot is busy
+    try:
+        r = TestClient(main.app).post("/legal/answer", json={"question": "what is bail"})
+    finally:
+        main._slots.release()
+    assert r.status_code == 503
+    assert r.headers.get("retry-after") == "5"
+    assert "112" in r.json()["detail"]
+
+
+def test_admission_control_admits_and_releases(monkeypatch, stub):
+    import threading as _threading
+
+    from fastapi.testclient import TestClient
+
+    from app import main
+
+    sem = _threading.BoundedSemaphore(1)
+    monkeypatch.setattr(main, "_slots", sem)
+    monkeypatch.setattr(main, "handle_legal_query", lambda q, context=None: pipeline.handle_legal_query(q, context=context))
+    client = TestClient(main.app)
+    assert client.post("/legal/answer", json={"question": "I am being attacked right now"}).status_code == 200
+    # The slot was released: a second request is admitted too.
+    assert client.post("/legal/answer", json={"question": "I am being attacked right now"}).status_code == 200

@@ -142,7 +142,11 @@ describe("LegalAssistantPage", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "What the law says" })).toBeTruthy());
 
     // The browser talks to the Node API, never to the Python service.
-    expect(mockApi.post).toHaveBeenCalledWith("/legal/answer", { question: "Can a woman be arrested at night?" });
+    expect(mockApi.post).toHaveBeenCalledWith(
+      "/legal/answer",
+      { question: "Can a woman be arrested at night?" },
+      { timeout: 20_000 }
+    );
 
     // The excerpt is shown verbatim, exactly as the backend returned it.
     expect(screen.getByText(answeredResponse.excerpts[0].text)).toBeTruthy();
@@ -325,6 +329,8 @@ describe("LegalAssistantPage", () => {
 
     await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
     expect(screen.getByRole("alert").textContent).toContain("unavailable right now");
+    // An unanswered question was not safety-screened, so the emergency number is shown.
+    expect(screen.getByRole("alert").textContent).toContain("call 112");
   });
 
   it("handles a rate-limited request", async () => {

@@ -24,7 +24,6 @@
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^9.13.4",
     "multer": "^2.5.0",
-    "node-cron": "^4.0.7",
     "nodemailer": "^10.6.6",
     "pino": "^9.6.0",
     "pino-http": "^10.3.0",

@@ -77,6 +77,15 @@ services:
       # it the service falls back to the deterministic rules, adds a notice to
       # every non-emergency answer and reports the error in /health.
       SAFETY_ROUTING_MODE: ${SAFETY_ROUTING_MODE:-modular}
+      # Intra-op threads per PyTorch call. Left unset, PyTorch sizes its pool
+      # from the host's cores (not the container's CPU limit), and up to 40
+      # concurrent requests each fan out across it. Measured on the isolated
+      # perf stack (docs/PERFORMANCE.md): with the default, 76% of uncached
+      # safety inferences exceeded their 2 s budget and fell back to the rules
+      # at 30 concurrent clients; with 2 threads, none did and throughput rose
+      # from 9.1 to 21.9 legal answers/s. Decisions were unchanged on C7.
+      OMP_NUM_THREADS: ${AI_TORCH_THREADS:-2}
+      MKL_NUM_THREADS: ${AI_TORCH_THREADS:-2}
     volumes:
       # data/index and data/legal-corpus are build artifacts (gitignored,
       # rebuilt by scripts/ingest_corpus.py), so they are mounted rather

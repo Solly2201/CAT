@@ -1,0 +1,16 @@
+# Isolated performance-test overrides. Use a separate project name so the
+# test never touches development data:
+#
+#   docker compose -p catperf -f docker-compose.yml -f perf/docker-compose.perf.yml up -d
+#
+# NODE_ENV stays "development" so the synthetic accounts can be verified from
+# the registration response (no mail server). TRUST_PROXY_HOPS=1 lets k6 present
+# a distinct client address per virtual user through X-Forwarded-For.
+services:
+  api:
+    environment:
+      NODE_ENV: development
+      TRUST_PROXY_HOPS: "1"
+  # The test database needs no host port (and must not collide with a local mongod).
+  mongo:
+    ports: !reset []

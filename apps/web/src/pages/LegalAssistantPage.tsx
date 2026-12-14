@@ -58,21 +58,35 @@ export function LegalAssistantPage() {
     setSubmittedQuestion(trimmed);
 
     try {
-      const response = await api.post<LegalAnswerResponse>("/legal/answer", {
-        question: trimmed,
-        ...(previousQuestion ? { context: { previous_question: previousQuestion } } : {})
-      });
+      // Longer than the client default: under load the AI service queues a
+      // question for up to 10 s before answering "busy", and the API waits
+      // up to 15 s for it.
+      const response = await api.post<LegalAnswerResponse>(
+        "/legal/answer",
+        {
+          question: trimmed,
+          ...(previousQuestion ? { context: { previous_question: previousQuestion } } : {})
+        },
+        { timeout: 20_000 }
+      );
       setAnswer(response.data);
       setStatus("done");
     } catch (error) {
       const httpStatus = apiErrorStatus(error);
       setStatus("error");
+      // No answer means no safety screening either, so every failure names
+      // the emergency number.
+      const emergency = " If you or someone else is in danger, call 112.";
       if (httpStatus === 503) {
-        setErrorMessage("The legal information service is unavailable right now. Please try again shortly.");
+        setErrorMessage(
+          `The legal information service is busy or unavailable right now. Please try again shortly.${emergency}`
+        );
       } else if (httpStatus === 429) {
-        setErrorMessage("Too many questions in a short time. Please wait a few minutes and try again.");
+        setErrorMessage(`Too many questions in a short time. Please wait a few minutes and try again.${emergency}`);
       } else {
-        setErrorMessage(apiErrorMessage(error, "We could not reach the legal information service. Please try again."));
+        setErrorMessage(
+          `${apiErrorMessage(error, "We could not reach the legal information service. Please try again.")}${emergency}`
+        );
       }
     }
   }

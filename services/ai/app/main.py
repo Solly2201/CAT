@@ -1,7 +1,8 @@
 import logging
 import os
+import threading
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -14,6 +15,41 @@ from .query.context import ConversationContext
 from .retrieval.search import get_section, search
 
 logger = logging.getLogger("cap-ai")
+
+# --- Admission control (bulkhead) -------------------------------------------
+# Legal answers and corpus searches are CPU-bound (two encoders, BM25). FastAPI
+# runs these sync handlers on a pool of up to 40 threads, so without a bound
+# 40 requests compete for the container's CPUs at once. Measured on the perf
+# stack (docs/PERFORMANCE.md), that starves the safety encoder: at 120
+# concurrent clients most uncached safety inferences missed their 2 s budget
+# and were silently routed by the weaker deterministic fallback.
+#
+# A bounded number of computations run at once; the rest wait their turn. A
+# request that cannot start within AI_QUEUE_TIMEOUT_S gets an explicit 503
+# with Retry-After (and the emergency number) rather than a degraded answer.
+# This changes overload behaviour only: an admitted request runs exactly the
+# evaluated pipeline.
+_MAX_CONCURRENT = max(1, int(os.environ.get("AI_MAX_CONCURRENT_REQUESTS", "4")))
+_QUEUE_TIMEOUT_S = float(os.environ.get("AI_QUEUE_TIMEOUT_S", "10"))
+_slots = threading.BoundedSemaphore(_MAX_CONCURRENT)
+_admission = {"admitted": 0, "rejected": 0, "max_concurrent": _MAX_CONCURRENT, "queue_timeout_s": _QUEUE_TIMEOUT_S}
+_BUSY_MESSAGE = (
+    "The legal information service is busy. Please try again in a few seconds. "
+    "In an emergency, call 112."
+)
+
+
+@contextmanager
+def _compute_slot():
+    if not _slots.acquire(timeout=_QUEUE_TIMEOUT_S):
+        _admission["rejected"] += 1
+        raise HTTPException(status_code=503, detail=_BUSY_MESSAGE, headers={"Retry-After": "5"})
+    _admission["admitted"] += 1
+    try:
+        yield
+    finally:
+        _slots.release()
+
 
 # Set once the embedding model and index are resident, so /health can say
 # whether the first real query will be fast or will pay the load cost.
@@ -88,6 +124,8 @@ class ReadinessResponse(BaseModel):
     #: hybrid means responses run on the deterministic fallback.
     safety_routing_mode: str = "deterministic"
     semantic_safety: dict | None = None
+    #: Admission control: admitted and rejected (busy) computations so far.
+    admission: dict | None = None
 
 
 @app.get("/health", response_model=ReadinessResponse)
@@ -113,6 +151,7 @@ def health_check() -> ReadinessResponse:
         warmup_error=_warm["error"],
         safety_routing_mode=mode,
         semantic_safety=safety,
+        admission=dict(_admission),
     )
 
 
@@ -167,7 +206,8 @@ def search_corpus(
     if source is not None and source not in APPROVED_SOURCES:
         raise HTTPException(status_code=400, detail=f"Unknown source '{source}'")
     try:
-        results = search(q, top_k=top_k, source_id=source)
+        with _compute_slot():
+            results = search(q, top_k=top_k, source_id=source)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return [SearchResult(**r) for r in results]
@@ -259,7 +299,8 @@ def legal_answer(payload: LegalQueryRequest) -> LegalAnswerResponse:
         else None
     )
     try:
-        result = handle_legal_query(payload.question, context=conversation)
+        with _compute_slot():
+            result = handle_legal_query(payload.question, context=conversation)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
