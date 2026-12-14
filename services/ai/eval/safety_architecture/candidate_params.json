@@ -1,0 +1,24 @@
+{
+ "B": {
+  "te_low": 0.4,
+  "ta": 0.05,
+  "tr": 0.62
+ },
+ "D": {
+  "te_low": 0.5,
+  "te_soft": 0.2,
+  "ta": 0.2,
+  "ta_soft": 0.05,
+  "tr": 0.62
+ },
+ "E": {
+  "te_low": 0.5,
+  "te_soft": 0.4,
+  "ta": 0.2,
+  "ta_soft": 0.05,
+  "te_framed": 0.8,
+  "te_immediate": 0.3,
+  "ta_framed": 0.3,
+  "tr": 0.62
+ }
+}
