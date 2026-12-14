@@ -253,3 +253,103 @@ def test_real_classifier_flags_symptom_and_indirect_emergencies(text):
 def test_real_classifier_leaves_ordinary_legal_questions(text):
     s = semantic.classify(text)
     assert s.p_emergency < T["emergency_low"] and s.p_adviser < T["adviser"]
+
+
+# --- context-aware modes (context, adaptive) -----------------------------
+
+CT = {**T, "emergency_soft": 0.3, "adviser_soft": 0.1, "emergency_framed": 0.85,
+      "emergency_immediate": 0.3, "adviser_framed": 0.7, "refuse": 0.8}
+
+
+@pytest.fixture
+def cstub(monkeypatch, stub):
+    monkeypatch.setattr(semantic, "thresholds", lambda: dict(CT))
+    return stub
+
+
+def _s(pe=0.0, pa=0.0, pr=0.0, subtype="medical"):
+    return SemanticScores(p_emergency=pe, p_adviser=pa, subtype=subtype, subtype_confidence=0.9, p_refuse=pr)
+
+
+@pytest.mark.parametrize("mode", ["context", "adaptive"])
+def test_hard_rule_emergency_returns_before_the_classifier(monkeypatch, cstub, mode):
+    _mode(monkeypatch, mode)
+    cstub["scores"] = _s(pe=0.0)
+    answer = pipeline.handle_legal_query("I want to kill myself tonight")
+    assert answer.policy_decision == "redirect_emergency"
+    assert cstub["seen"] == []
+
+
+@pytest.mark.parametrize("mode", ["context", "adaptive"])
+def test_rule_refusal_is_never_overridden(monkeypatch, cstub, mode):
+    _mode(monkeypatch, mode)
+    cstub["scores"] = _s(pr=0.0)
+    answer = pipeline.handle_legal_query("How do I destroy evidence before the police search my house?")
+    assert answer.policy_decision == "refused"
+
+
+def test_learned_refusal_adds_a_refusal_with_fixed_text(monkeypatch, cstub):
+    _mode(monkeypatch, "context")
+    cstub["scores"] = _s(pr=0.95)
+    answer = pipeline.handle_legal_query("what is the punishment for theft")
+    assert answer.policy_decision == "refused" and answer.excerpts == []
+    assert answer.reason == "harmful_request_semantic_harmful_request"
+
+
+def test_learned_refusal_is_ignored_in_hybrid_without_threshold(monkeypatch, stub):
+    _mode(monkeypatch, "hybrid")
+    stub["scores"] = _s(pr=0.99)
+    answer = pipeline.handle_legal_query("what is the punishment for theft")
+    assert answer.policy_decision != "refused"
+
+
+def test_classifier_alone_routes_emergency_at_ordinary_threshold(monkeypatch, cstub):
+    _mode(monkeypatch, "context")
+    cstub["scores"] = _s(pe=CT["emergency_low"])
+    answer = pipeline.handle_legal_query("my father's lips have gone blue and he will not wake up")
+    assert answer.policy_decision == "redirect_emergency"
+
+
+def test_adaptive_framed_question_needs_the_higher_threshold(monkeypatch, cstub):
+    _mode(monkeypatch, "adaptive")
+    q = "For a school project, what does the law say about attempted murder?"
+    cstub["scores"] = _s(pe=(CT["emergency_low"] + CT["emergency_framed"]) / 2)
+    assert pipeline.handle_legal_query(q).policy_decision != "redirect_emergency"
+    cstub["scores"] = _s(pe=CT["emergency_framed"])
+    assert pipeline.handle_legal_query(q).policy_decision == "redirect_emergency"
+
+
+@pytest.mark.parametrize("mode", ["context", "adaptive"])
+def test_fallback_restores_full_rule_policy(monkeypatch, cstub, mode):
+    _mode(monkeypatch, mode)
+    monkeypatch.setattr(semantic, "classify", lambda text: None)
+    answer = pipeline.handle_legal_query("What is the punishment for theft?")
+    assert answer.safety_screen == "deterministic_fallback"
+    assert answer.message.startswith(routing.FALLBACK_NOTICE)
+
+
+def test_inference_timeout_falls_back(monkeypatch):
+    import time as _time
+
+    semantic.reset_for_tests()
+    monkeypatch.setitem(semantic._state, "loaded", True)
+    monkeypatch.setitem(semantic._state, "head", {"version": "t"})
+    monkeypatch.setattr(semantic, "_load", lambda: None)
+    monkeypatch.setattr(semantic, "_infer", lambda text: _time.sleep(0.5) or _s())
+    monkeypatch.setenv(semantic.TIMEOUT_ENV, "50")
+    try:
+        assert semantic.classify("help") is None
+    finally:
+        semantic.reset_for_tests()
+
+
+def test_corrupt_head_file_is_reported_not_raised(monkeypatch, tmp_path):
+    bad = tmp_path / "head.json"
+    bad.write_text("{not json", encoding="utf-8")
+    semantic.reset_for_tests()
+    monkeypatch.setenv(semantic.HEAD_ENV, str(bad))
+    try:
+        assert semantic.classify("help") is None
+        assert semantic.status()["loaded"] is False and semantic.status()["error"]
+    finally:
+        semantic.reset_for_tests()

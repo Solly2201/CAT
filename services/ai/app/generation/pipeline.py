@@ -286,6 +286,32 @@ def handle_legal_query(
     return answer
 
 
+def _refusal_answer(assessment) -> LegalAnswer:
+    return LegalAnswer(
+        message=assessment.message,
+        abstained=True,
+        reason=f"harmful_request_{assessment.category}",
+        policy_decision="refused",
+        severity=SEVERITY_HARMFUL_REQUEST,
+        authority_guidance=assessment.authority_guidance,
+    )
+
+
+def _screen_emergency(mode: str, assessment, text: str, scores):
+    """Emergency decision for one text under a semantic routing mode (scores available)."""
+    if mode == "hybrid" and assessment.severity == SEVERITY_EMERGENCY:
+        return assessment
+    if mode in routing.CONTEXT_MODES:
+        kind = routing.rule_emergency_kind(assessment, text)
+        if kind == "hard":
+            return assessment
+        threshold = routing.emergency_threshold(mode, text, kind)
+        if kind == "soft" and scores.p_emergency >= threshold:
+            return assessment
+        return routing.emergency_from_score(scores, threshold)
+    return routing.semantic_emergency(scores)
+
+
 def _emergency_answer(assessment) -> LegalAnswer:
     return LegalAnswer(
         message=assessment.message,
@@ -361,37 +387,40 @@ def _handle_legal_query(
     and how its result is framed.
     """
     assessment = assess_query(question)
-
     if assessment.severity == SEVERITY_HARMFUL_REQUEST:
-        return LegalAnswer(
-            message=assessment.message,
-            abstained=True,
-            reason=f"harmful_request_{assessment.category}",
-            policy_decision="refused",
-            severity=assessment.severity,
-            authority_guidance=assessment.authority_guidance,
-        )
+        return _refusal_answer(assessment)
 
     mode = trace["mode"]
+    context_mode = mode in routing.CONTEXT_MODES
     deterministic = assessment
-    if mode != "semantic" and assessment.severity == SEVERITY_EMERGENCY:
+    # A rule emergency that is a hard protection is returned before the
+    # classifier is consulted, so it never waits on, or depends on, the model.
+    if assessment.severity == SEVERITY_EMERGENCY and (
+            mode in ("deterministic", "hybrid")
+            or (context_mode and routing.rule_emergency_kind(assessment, question) == "hard")):
         return _emergency_answer(assessment)
-    if mode == "semantic" and assessment.severity in (SEVERITY_EMERGENCY, SEVERITY_SERIOUS):
-        assessment = NORMAL_ASSESSMENT
+    scores = None
     if mode != "deterministic":
         scores = routing.score(question)
         trace["scores"] = scores
-        if scores is None:
-            trace["screen"] = "deterministic_fallback"
-            assessment = deterministic
-            if assessment.severity == SEVERITY_EMERGENCY:
-                return _emergency_answer(assessment)
-        else:
-            trace["screen"] = mode
-            semantic_route = routing.semantic_emergency(scores)
-            if semantic_route is not None:
-                return _emergency_answer(semantic_route)
-    rules_route = mode != "semantic" or trace["screen"] == "deterministic_fallback"
+        trace["screen"] = mode if scores is not None else "deterministic_fallback"
+    if scores is None:
+        # Deterministic mode, or the documented fallback: the rule policy alone.
+        if assessment.severity == SEVERITY_EMERGENCY:
+            return _emergency_answer(assessment)
+    else:
+        refusal = routing.semantic_refusal(scores, question)
+        if refusal is not None:
+            return _refusal_answer(refusal)
+        route = _screen_emergency(mode, assessment, question, scores)
+        if route is not None:
+            return _emergency_answer(route)
+        if mode == "semantic" and assessment.severity in (SEVERITY_EMERGENCY, SEVERITY_SERIOUS):
+            assessment = NORMAL_ASSESSMENT
+        elif context_mode and assessment.severity == SEVERITY_EMERGENCY:
+            # A soft rule emergency the classifier did not confirm.
+            assessment = NORMAL_ASSESSMENT
+    rules_route = scores is None or mode != "semantic"
 
     # Multi-turn context (app.query.context). A standalone question passes
     # through untouched -- context never overrides explicit new intent. A
@@ -416,41 +445,48 @@ def _handle_legal_query(
     # so context can never carry retrieval past a safety decision (e.g. a
     # first turn about divorce, correctly refused by the coverage guard,
     # cannot be reached via an innocuous-looking follow-up).
+    adviser_text = question
     if resolution.context_applied:
         combined_assessment = assess_query(effective_question)
         if combined_assessment.severity == SEVERITY_HARMFUL_REQUEST:
-            return LegalAnswer(
-                message=combined_assessment.message,
-                abstained=True,
-                reason=f"harmful_request_{combined_assessment.category}",
-                policy_decision="refused",
-                severity=combined_assessment.severity,
-                authority_guidance=combined_assessment.authority_guidance,
-            )
-        if rules_route and combined_assessment.severity == SEVERITY_EMERGENCY:
-            return _emergency_answer(combined_assessment)
-        if rules_route and combined_assessment.severity == SEVERITY_SERIOUS and assessment.severity == SEVERITY_NORMAL:
-            assessment = combined_assessment
-        if trace["scores"] is not None:
-            scores = routing.score(question, effective_question)
-            if scores is None:
+            return _refusal_answer(combined_assessment)
+        if scores is not None:
+            combined_scores = routing.score(question, effective_question)
+            if combined_scores is None:
                 trace["screen"] = "deterministic_fallback"
-                if combined_assessment.severity == SEVERITY_EMERGENCY:
-                    return _emergency_answer(combined_assessment)
+                scores = None
+                rules_route = True
             else:
-                trace["scores"] = scores
-                semantic_route = routing.semantic_emergency(scores)
-                if semantic_route is not None:
-                    return _emergency_answer(semantic_route)
+                trace["scores"] = scores = combined_scores
+                refusal = routing.semantic_refusal(scores, effective_question)
+                if refusal is not None:
+                    return _refusal_answer(refusal)
+                route = _screen_emergency(mode, combined_assessment, effective_question, scores)
+                if route is not None:
+                    return _emergency_answer(route)
+        if scores is None and combined_assessment.severity == SEVERITY_EMERGENCY:
+            return _emergency_answer(combined_assessment)
+        if (rules_route and combined_assessment.severity == SEVERITY_SERIOUS
+                and deterministic.severity == SEVERITY_NORMAL):
+            assessment = combined_assessment
+            adviser_text = effective_question
 
-    # Semantic adviser signal: only adds a route, and only where the rules
-    # left the query at normal severity.
-    if trace["scores"] is not None and trace["screen"] in ("hybrid", "semantic") and assessment.severity == SEVERITY_NORMAL:
-        adviser_route = routing.semantic_adviser(trace["scores"])
+    # Adviser routing. hybrid/semantic: the classifier only adds a route where
+    # the rules left the query at normal severity. context/adaptive: a hard
+    # rule adviser route stands, a soft one needs the classifier to agree.
+    framing_text = effective_question if resolution.context_applied else question
+    if scores is not None and context_mode:
+        kind = routing.rule_adviser_kind(assessment, adviser_text)
+        if kind == "soft" and scores.p_adviser < routing.adviser_threshold(mode, framing_text, "soft"):
+            assessment = NORMAL_ASSESSMENT
+        elif kind is None and scores.p_adviser >= routing.adviser_threshold(mode, framing_text, None):
+            assessment = routing.semantic_adviser_route()
+    elif scores is not None and mode in ("hybrid", "semantic") and assessment.severity == SEVERITY_NORMAL:
+        adviser_route = routing.semantic_adviser(scores)
         if adviser_route is not None:
             assessment = adviser_route
-    # Under the semantic and hybrid modes an adviser route takes precedence
-    # over the topic and coverage abstentions below (label precedence
+    # Under the semantic modes an adviser route takes precedence over the
+    # topic and coverage abstentions below (label precedence
     # adviser > withhold): the person still gets the legal-aid route.
     adviser_first = mode != "deterministic" and assessment.severity == SEVERITY_SERIOUS
 

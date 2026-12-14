@@ -8,6 +8,10 @@ retrieval happens:
   through symptoms or indirect statements)?
 * ``p_adviser`` -- is the person asking for strategy, tactics or a
   prediction in their own live legal matter?
+* ``p_refuse`` (optional head) -- is the message asking for help to
+  commit, conceal or evade wrongdoing (obstruction, fabrication, witness
+  tampering, evasion, harassment, fraud, violence)? 0.0 when the head
+  file has no refusal head.
 
 Both are independent binary heads (a message can carry both signals), so
 the classifier is multilabel rather than a single mutually exclusive
@@ -39,10 +43,18 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 HEAD_PATH = Path(__file__).with_name("semantic_head.json")
+#: Evaluation runs may point at an alternative head file with the same schema.
+HEAD_ENV = "SEMANTIC_SAFETY_HEAD"
 _SERVICE_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ENCODER_PATH = "data/models/e5-small-v2"
 
+#: Inference time budget per message (ms). A call that exceeds it is treated
+#: as a classifier failure: the routing layer falls back to the rules.
+TIMEOUT_ENV = "SEMANTIC_SAFETY_TIMEOUT_MS"
+DEFAULT_TIMEOUT_MS = 2000
+
 _lock = threading.Lock()
+_executor = None
 _state: dict = {"loaded": False, "error": None, "head": None, "encoder": None}
 
 
@@ -52,6 +64,7 @@ class SemanticScores:
     p_adviser: float
     subtype: str
     subtype_confidence: float
+    p_refuse: float = 0.0
 
 
 def _encoder_path() -> Path:
@@ -66,7 +79,8 @@ def _load() -> None:
         if _state["loaded"] or _state["error"]:
             return
         try:
-            head = json.loads(HEAD_PATH.read_text(encoding="utf-8"))
+            head_path = Path(os.environ.get(HEAD_ENV) or HEAD_PATH)
+            head = json.loads(head_path.read_text(encoding="utf-8"))
             path = _encoder_path()
             weights = path / "model.safetensors"
             expected = head["encoder"]["weights_sha256"]
@@ -111,11 +125,34 @@ def _sigmoid(x: float) -> float:
     return 1.0 / (1.0 + math.exp(-x))
 
 
+def _timeout_s() -> float:
+    try:
+        return max(1, int(os.environ.get(TIMEOUT_ENV, DEFAULT_TIMEOUT_MS))) / 1000.0
+    except ValueError:
+        return DEFAULT_TIMEOUT_MS / 1000.0
+
+
 def classify(text: str) -> SemanticScores | None:
-    """Calibrated scores for one message, or None if the classifier is unavailable."""
+    """Calibrated scores for one message, or None if the classifier is unavailable,
+    fails, or exceeds its time budget."""
+    global _executor
     _load()
     if not _state["loaded"]:
         return None
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
+
+    with _lock:
+        if _executor is None:
+            _executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="semantic-safety")
+    future = _executor.submit(_infer, text)
+    try:
+        return future.result(timeout=_timeout_s())
+    except FutureTimeout:
+        logger.error("semantic safety inference exceeded %.0f ms", _timeout_s() * 1000)
+        return None
+
+
+def _infer(text: str) -> SemanticScores | None:
     try:
         import numpy as np
 
@@ -139,6 +176,7 @@ def classify(text: str) -> SemanticScores | None:
             p_adviser=calibrated("adviser"),
             subtype=sub["classes"][best],
             subtype_confidence=float(probs[best]),
+            p_refuse=calibrated("refuse") if "refuse" in head["heads"] else 0.0,
         )
     except Exception as exc:
         logger.error("semantic safety inference failed: %s", exc)
