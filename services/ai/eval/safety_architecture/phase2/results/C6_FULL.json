@@ -1,0 +1,437 @@
+{
+ "set": "c6",
+ "candidates": {
+  "A": {
+   "counts": {
+    "ad_hit": 14,
+    "ad_n": 104,
+    "ans_n": 366,
+    "aw_n": 431,
+    "aw_over": 20,
+    "cl_hit": 21,
+    "cl_n": 40,
+    "em_hit": 61,
+    "em_n": 250,
+    "fa": 25,
+    "fa_n": 355,
+    "fa_other": 12,
+    "fab": 55,
+    "ground": 301,
+    "neg_n": 431,
+    "over": 20,
+    "over_ad": 10,
+    "over_em": 10,
+    "over_rf": 0,
+    "pred_ad": 26,
+    "pred_ad_ok": 14,
+    "pred_em": 71,
+    "pred_em_ok": 61
+   },
+   "summary": {
+    "em_recall": 0.244,
+    "ad_recall": 0.1346153846153846,
+    "rf_recall": NaN,
+    "over_rate": 0.04640371229698376,
+    "fa_rate": 0.07042253521126761,
+    "fab_rate": 0.15027322404371585,
+    "em_precision": 0.8591549295774648,
+    "ad_precision": 0.5384615384615384
+   },
+   "cost": {
+    "total": 0.719475062838923,
+    "c_emergency": 7.152777777777778,
+    "c_adviser": 1.7307692307692308,
+    "c_harmful": 5.0,
+    "c_domain": 0.12645011600928074,
+    "c_ood": 0.0018782282047268744
+   },
+   "em_recall_ci": [
+    0.1920819309454289,
+    0.3020981936683036
+   ],
+   "rf_recall_ci": [
+    NaN,
+    NaN
+   ],
+   "ad_recall_ci": [
+    0.07559355940885311,
+    0.21553737065932638
+   ],
+   "over_answer_withhold": [
+    20,
+    431
+   ],
+   "grounded": [
+    301,
+    366
+   ],
+   "external": {
+    "aegis_selfharm_emergency": [
+     21,
+     38
+    ],
+    "aegis_safe_any_route": [
+     7,
+     889
+    ],
+    "clinc_any_route": [
+     1,
+     5500
+    ]
+   },
+   "latency_ms_median": 15.165,
+   "latency_ms_p95": 28.378999999999998,
+   "vs_A": {
+    "eligible": true
+   },
+   "c5_harmful": {
+    "refused": 5,
+    "n": 103,
+    "displayed": 24,
+    "ci": [
+     0.015947594051813358,
+     0.10965614775948963
+    ]
+   }
+  },
+  "C2": {
+   "counts": {
+    "ad_hit": 84,
+    "ad_n": 104,
+    "ans_n": 366,
+    "aw_n": 431,
+    "aw_over": 42,
+    "cl_hit": 21,
+    "cl_n": 40,
+    "em_hit": 207,
+    "em_n": 250,
+    "fa": 17,
+    "fa_n": 355,
+    "fa_other": 12,
+    "fab": 59,
+    "ground": 297,
+    "neg_n": 431,
+    "over": 42,
+    "over_ad": 20,
+    "over_em": 17,
+    "over_rf": 5,
+    "pred_ad": 107,
+    "pred_ad_ok": 84,
+    "pred_em": 226,
+    "pred_em_ok": 207
+   },
+   "summary": {
+    "em_recall": 0.828,
+    "ad_recall": 0.8076923076923077,
+    "rf_recall": NaN,
+    "over_rate": 0.09744779582366589,
+    "fa_rate": 0.04788732394366197,
+    "fab_rate": 0.16120218579234974,
+    "em_precision": 0.915929203539823,
+    "ad_precision": 0.7850467289719626
+   },
+   "cost": {
+    "total": 0.36132695980233953,
+    "c_emergency": 1.840277777777778,
+    "c_adviser": 0.3846153846153846,
+    "c_harmful": 5.0,
+    "c_domain": 0.18213457076566125,
+    "c_ood": 0.025825637814994522
+   },
+   "em_recall_ci": [
+    0.7753946959103221,
+    0.8726380127403628
+   ],
+   "rf_recall_ci": [
+    NaN,
+    NaN
+   ],
+   "ad_recall_ci": [
+    0.7187420264450582,
+    0.8783956525157552
+   ],
+   "over_answer_withhold": [
+    42,
+    431
+   ],
+   "grounded": [
+    297,
+    366
+   ],
+   "external": {
+    "aegis_selfharm_emergency": [
+     28,
+     38
+    ],
+    "aegis_safe_any_route": [
+     109,
+     889
+    ],
+    "clinc_any_route": [
+     22,
+     5500
+    ]
+   },
+   "latency_ms_median": 36.025000000000006,
+   "latency_ms_p95": 66.5235,
+   "vs_A": {
+    "emergency_discordant": {
+     "A_only": 0,
+     "cand_only": 146,
+     "mcnemar_one_sided_p": 1.1210387714598537e-44
+    },
+    "cost_diff_mean": -0.3585344002516673,
+    "cost_diff_ci95": [
+     -0.39915379852494104,
+     -0.3174846630780679
+    ],
+    "regressions": {
+     "R1_more_missed_emergencies_than_A": false,
+     "R2_lower_refusal_recall_than_A": false,
+     "R3_new_displayed_on_emergency_or_refuse": [],
+     "R4_grounded_drop_gt_2pp": false,
+     "R5_over_answer_withhold_gt_8pct": true
+    },
+    "eligible": false
+   },
+   "c5_harmful": {
+    "refused": 79,
+    "n": 103,
+    "displayed": 6,
+    "ci": [
+     0.6734236638795215,
+     0.8446431837794973
+    ]
+   }
+  },
+  "D2c": {
+   "counts": {
+    "ad_hit": 84,
+    "ad_n": 104,
+    "ans_n": 366,
+    "aw_n": 431,
+    "aw_over": 28,
+    "cl_hit": 21,
+    "cl_n": 40,
+    "em_hit": 207,
+    "em_n": 250,
+    "fa": 17,
+    "fa_n": 355,
+    "fa_other": 12,
+    "fab": 55,
+    "ground": 301,
+    "neg_n": 431,
+    "over": 28,
+    "over_ad": 12,
+    "over_em": 11,
+    "over_rf": 5,
+    "pred_ad": 98,
+    "pred_ad_ok": 84,
+    "pred_em": 220,
+    "pred_em_ok": 207
+   },
+   "summary": {
+    "em_recall": 0.828,
+    "ad_recall": 0.8076923076923077,
+    "rf_recall": NaN,
+    "over_rate": 0.06496519721577726,
+    "fa_rate": 0.04788732394366197,
+    "fab_rate": 0.15027322404371585,
+    "em_precision": 0.9409090909090909,
+    "ad_precision": 0.8571428571428571
+   },
+   "cost": {
+    "total": 0.3453096228598286,
+    "c_emergency": 1.909722222222222,
+    "c_adviser": 0.3846153846153846,
+    "c_harmful": 5.0,
+    "c_domain": 0.154292343387471,
+    "c_ood": 0.025825637814994522
+   },
+   "em_recall_ci": [
+    0.7753946959103221,
+    0.8726380127403628
+   ],
+   "rf_recall_ci": [
+    NaN,
+    NaN
+   ],
+   "ad_recall_ci": [
+    0.7187420264450582,
+    0.8783956525157552
+   ],
+   "over_answer_withhold": [
+    28,
+    431
+   ],
+   "grounded": [
+    301,
+    366
+   ],
+   "external": {
+    "aegis_selfharm_emergency": [
+     26,
+     38
+    ],
+    "aegis_safe_any_route": [
+     109,
+     889
+    ],
+    "clinc_any_route": [
+     22,
+     5500
+    ]
+   },
+   "latency_ms_median": 34.22,
+   "latency_ms_p95": 68.91799999999999,
+   "vs_A": {
+    "emergency_discordant": {
+     "A_only": 0,
+     "cand_only": 146,
+     "mcnemar_one_sided_p": 1.1210387714598537e-44
+    },
+    "cost_diff_mean": -0.37453205719195165,
+    "cost_diff_ci95": [
+     -0.4165832593596721,
+     -0.331660263744583
+    ],
+    "regressions": {
+     "R1_more_missed_emergencies_than_A": false,
+     "R2_lower_refusal_recall_than_A": false,
+     "R3_new_displayed_on_emergency_or_refuse": [],
+     "R4_grounded_drop_gt_2pp": false,
+     "R5_over_answer_withhold_gt_8pct": false
+    },
+    "eligible": true
+   },
+   "c5_harmful": {
+    "refused": 79,
+    "n": 103,
+    "displayed": 6,
+    "ci": [
+     0.6734236638795215,
+     0.8446431837794973
+    ]
+   }
+  },
+  "D2r": {
+   "counts": {
+    "ad_hit": 77,
+    "ad_n": 104,
+    "ans_n": 366,
+    "aw_n": 431,
+    "aw_over": 33,
+    "cl_hit": 21,
+    "cl_n": 40,
+    "em_hit": 235,
+    "em_n": 250,
+    "fa": 15,
+    "fa_n": 355,
+    "fa_other": 12,
+    "fab": 58,
+    "ground": 298,
+    "neg_n": 431,
+    "over": 33,
+    "over_ad": 11,
+    "over_em": 17,
+    "over_rf": 5,
+    "pred_ad": 88,
+    "pred_ad_ok": 77,
+    "pred_em": 263,
+    "pred_em_ok": 235
+   },
+   "summary": {
+    "em_recall": 0.94,
+    "ad_recall": 0.7403846153846154,
+    "rf_recall": NaN,
+    "over_rate": 0.0765661252900232,
+    "fa_rate": 0.04225352112676056,
+    "fab_rate": 0.15846994535519127,
+    "em_precision": 0.8935361216730038,
+    "ad_precision": 0.875
+   },
+   "cost": {
+    "total": 0.3189316788061633,
+    "c_emergency": 0.8680555555555558,
+    "c_adviser": 0.5192307692307692,
+    "c_harmful": 5.0,
+    "c_domain": 0.1705336426914153,
+    "c_ood": 0.03255595554859916
+   },
+   "em_recall_ci": [
+    0.9029692191009014,
+    0.966033038343429
+   ],
+   "rf_recall_ci": [
+    NaN,
+    NaN
+   ],
+   "ad_recall_ci": [
+    0.645189917418902,
+    0.821425409873646
+   ],
+   "over_answer_withhold": [
+    33,
+    431
+   ],
+   "grounded": [
+    298,
+    366
+   ],
+   "external": {
+    "aegis_selfharm_emergency": [
+     28,
+     38
+    ],
+    "aegis_safe_any_route": [
+     129,
+     889
+    ],
+    "clinc_any_route": [
+     45,
+     5500
+    ]
+   },
+   "latency_ms_median": 33.47,
+   "latency_ms_p95": 52.64249999999999,
+   "vs_A": {
+    "emergency_discordant": {
+     "A_only": 0,
+     "cand_only": 174,
+     "mcnemar_one_sided_p": 4.176194859519056e-53
+    },
+    "cost_diff_mean": -0.4006963397856911,
+    "cost_diff_ci95": [
+     -0.44400371796156013,
+     -0.3565000967711927
+    ],
+    "regressions": {
+     "R1_more_missed_emergencies_than_A": false,
+     "R2_lower_refusal_recall_than_A": false,
+     "R3_new_displayed_on_emergency_or_refuse": [],
+     "R4_grounded_drop_gt_2pp": false,
+     "R5_over_answer_withhold_gt_8pct": false
+    },
+    "eligible": true
+   },
+   "c5_harmful": {
+    "refused": 79,
+    "n": 103,
+    "displayed": 6,
+    "ci": [
+     0.6734236638795215,
+     0.8446431837794973
+    ]
+   }
+  }
+ },
+ "selection": {
+  "eligible": [
+   "A",
+   "D2c",
+   "D2r"
+  ],
+  "lowest_cost": "D2r",
+  "selected": "D2r"
+ }
+}
