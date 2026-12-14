@@ -9,6 +9,11 @@
 // an image stack: dropping metadata segments needs a container walk, not
 // decoding. The trade-off is JPEG and PNG only, which is the allow-list.
 //
+// One value is carried over: the EXIF Orientation tag. Without it a phone
+// photo taken in portrait is displayed on its side, which makes evidence
+// harder to read. It is re-emitted as a minimal EXIF block that holds that
+// single tag and nothing else (no GPS, device, time or thumbnail).
+//
 // Deliberately out of scope: face or number-plate masking, any computer
 // vision, re-encoding, thumbnails.
 
@@ -24,12 +29,61 @@ export const detectImageFormat = (buffer: Buffer): ImageFormat | null => {
   return null;
 };
 
+const EXIF_HEADER = Buffer.from("Exif\0\0", "binary");
+const ORIENTATION_TAG = 0x0112;
+
+/** Orientation (1-8) from an APP1 EXIF payload, or null. Never throws. */
+export const readExifOrientation = (payload: Buffer): number | null => {
+  try {
+    if (payload.length < 14 || !payload.subarray(0, 6).equals(EXIF_HEADER)) return null;
+    const tiff = payload.subarray(6);
+    const order = tiff.toString("binary", 0, 2);
+    if (order !== "II" && order !== "MM") return null;
+    const le = order === "II";
+    const u16 = (o: number) => (le ? tiff.readUInt16LE(o) : tiff.readUInt16BE(o));
+    const u32 = (o: number) => (le ? tiff.readUInt32LE(o) : tiff.readUInt32BE(o));
+    if (u16(2) !== 42) return null;
+    const ifd = u32(4);
+    const count = u16(ifd);
+    for (let i = 0; i < count; i += 1) {
+      const entry = ifd + 2 + i * 12;
+      if (entry + 12 > tiff.length) return null;
+      if (u16(entry) === ORIENTATION_TAG && u16(entry + 2) === 3) {
+        const value = u16(entry + 8);
+        return value >= 1 && value <= 8 ? value : null;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+};
+
+/** A complete APP1 segment holding only the Orientation tag (big-endian TIFF). */
+export const orientationOnlyApp1 = (orientation: number): Buffer => {
+  const tiff = Buffer.alloc(8 + 2 + 12 + 4);
+  tiff.write("MM", 0, "binary");
+  tiff.writeUInt16BE(42, 2);
+  tiff.writeUInt32BE(8, 4); // IFD0 offset
+  tiff.writeUInt16BE(1, 8); // one entry
+  tiff.writeUInt16BE(ORIENTATION_TAG, 10);
+  tiff.writeUInt16BE(3, 12); // SHORT
+  tiff.writeUInt32BE(1, 14); // count
+  tiff.writeUInt16BE(orientation, 18); // value, left-justified
+  tiff.writeUInt32BE(0, 22); // no next IFD
+  const payload = Buffer.concat([EXIF_HEADER, tiff]);
+  const header = Buffer.from([0xff, 0xe1, 0x00, 0x00]);
+  header.writeUInt16BE(payload.length + 2, 2);
+  return Buffer.concat([header, payload]);
+};
+
 // Rebuild a JPEG without its APPn segments (APP1 EXIF/GPS, APP13 IPTC,
 // APP2 ICC/MPF) or COM comments. Structural segments and the entropy-coded
 // scan are copied through untouched, so pixels are never re-encoded.
 const stripJpegMetadata = (buffer: Buffer): Buffer => {
   const output: Buffer[] = [Buffer.from([0xff, 0xd8])]; // SOI
   let offset = 2;
+  let orientation: number | null = null;
 
   while (offset < buffer.length) {
     if (buffer[offset] !== 0xff) break; // Not a marker boundary: malformed.
@@ -55,12 +109,17 @@ const stripJpegMetadata = (buffer: Buffer): Buffer => {
 
     const isAppSegment = marker >= 0xe0 && marker <= 0xef;
     const isComment = marker === 0xfe;
+    if (marker === 0xe1 && orientation === null) {
+      orientation = readExifOrientation(buffer.subarray(offset + 4, offset + 2 + length));
+    }
     if (!isAppSegment && !isComment) {
       output.push(buffer.subarray(offset, offset + 2 + length));
     }
     offset += 2 + length;
   }
 
+  // Orientation 1 is the default and needs no tag.
+  if (orientation !== null && orientation !== 1) output.splice(1, 0, orientationOnlyApp1(orientation));
   return Buffer.concat(output);
 };
 

@@ -14,7 +14,7 @@ import { Petition, type PetitionDocument } from "../models/petition.js";
 import { Signature } from "../models/signature.js";
 import { User } from "../models/user.js";
 import { optionalAuth, requireAuth, requireFreshRole, requireRole, withFreshRole } from "../middleware/auth.js";
-import { isPetitionVisibleTo, toPetitionSummary, toPublicPetition } from "../lib/petitions.js";
+import { isPetitionVisibleTo, toPetitionSummary, toPublicPetition, type PetitionViewer } from "../lib/petitions.js";
 import { actorNamesFor } from "../lib/actor-names.js";
 import {
   applyPetitionTransition,
@@ -74,7 +74,7 @@ const objectIdParam = (value: unknown): string | null =>
   typeof value === "string" && isValidObjectId(value) ? value : null;
 
 const viewerFrom = (request: Request) =>
-  request.auth ? { role: request.auth.role } : undefined;
+  request.auth ? { role: request.auth.role, userId: request.auth.userId } : undefined;
 
 // Staff viewers see actor identities on history; resolve them to display
 // names in one batched read. Citizens never receive actorId, so no
@@ -100,7 +100,8 @@ const sortOrderFor = (sort: PetitionSort): Record<string, SortOrder> => {
 const listPetitions = async (
   filter: QueryFilter<PetitionDocument>,
   query: { sort: PetitionSort; limit: number; offset: number },
-  citizenId?: string
+  citizenId?: string,
+  viewer?: PetitionViewer
 ) => {
   const [petitions, total] = await Promise.all([
     Petition.find(filter).sort(sortOrderFor(query.sort)).skip(query.offset).limit(query.limit),
@@ -113,7 +114,7 @@ const listPetitions = async (
   );
 
   return {
-    petitions: petitions.map((petition) => toPetitionSummary(petition, signed.has(String(petition._id)))),
+    petitions: petitions.map((petition) => toPetitionSummary(petition, signed.has(String(petition._id)), viewer)),
     total,
     limit: query.limit,
     offset: query.offset
@@ -183,7 +184,7 @@ petitionRouter.get("/", optionalAuth, async (request, response, next) => {
       ];
     }
 
-    return response.json(await listPetitions(filter, query, request.auth?.userId));
+    return response.json(await listPetitions(filter, query, request.auth?.userId, viewerFrom(request)));
   } catch (error) {
     return next(error);
   }
@@ -227,7 +228,7 @@ petitionRouter.get("/mine", requireAuth, async (request, response, next) => {
         .filter((petition): petition is NonNullable<typeof petition> => petition !== undefined);
 
       return response.json({
-        petitions: ordered.map((petition) => toPetitionSummary(petition, true)),
+        petitions: ordered.map((petition) => toPetitionSummary(petition, true, viewerFrom(request))),
         total: orderedIds.length,
         limit: query.limit,
         offset: query.offset
@@ -235,7 +236,7 @@ petitionRouter.get("/mine", requireAuth, async (request, response, next) => {
     }
 
     return response.json(
-      await listPetitions({ creatorId: citizenId }, { ...query, sort: "newest" }, citizenId)
+      await listPetitions({ creatorId: citizenId }, { ...query, sort: "newest" }, citizenId, viewerFrom(request))
     );
   } catch (error) {
     return next(error);
@@ -263,7 +264,7 @@ petitionRouter.get(
       }
 
       // Staff do not sign petitions.
-      return response.json(await listPetitions(filter, query));
+      return response.json(await listPetitions(filter, query, undefined, viewerFrom(request)));
     } catch (error) {
       return next(error);
     }
