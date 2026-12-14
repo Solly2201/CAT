@@ -8,6 +8,7 @@ import {
   petitionQueueQuerySchema,
   petitionTransitionSchema,
   publicPetitionStatuses,
+  similarPetitionsSchema,
   type PetitionSort
 } from "@cap/contracts";
 import { Petition, type PetitionDocument } from "../models/petition.js";
@@ -16,6 +17,7 @@ import { User } from "../models/user.js";
 import { optionalAuth, requireAuth, requireFreshRole, requireRole, withFreshRole } from "../middleware/auth.js";
 import { isPetitionVisibleTo, toPetitionSummary, toPublicPetition, type PetitionViewer } from "../lib/petitions.js";
 import { actorNamesFor } from "../lib/actor-names.js";
+import { SIMILAR_PETITION_THRESHOLD, tfidfSimilarities } from "../lib/text-similarity.js";
 import {
   applyPetitionTransition,
   petitionWorkflowStatusCode
@@ -68,6 +70,19 @@ const petitionWorkflowRateLimiter = rateLimit({
   legacyHeaders: false,
   message: { message: "Too many petition actions. Please try again shortly." }
 });
+
+// Similarity lookups are cheap but scan up to SIMILAR_POOL petitions.
+const similarRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  keyGenerator: byUser,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { message: "Too many lookups. Please try again shortly." }
+});
+
+const SIMILAR_POOL = 500;
+const SIMILAR_LIMIT = 3;
 
 // A malformed or repeated id must never reach a database call.
 const objectIdParam = (value: unknown): string | null =>
@@ -185,6 +200,42 @@ petitionRouter.get("/", optionalAuth, async (request, response, next) => {
     }
 
     return response.json(await listPetitions(filter, query, request.auth?.userId, viewerFrom(request)));
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// Existing petitions that may ask for the same thing, shown to a citizen
+// before they publish so they can sign one instead. Suggestions only:
+// wording similarity alone never merges, blocks or links petitions (a
+// petition with the opposite aim or a different ward can read alike).
+// Same category, publicly visible and still open to signatures, newest
+// SIMILAR_POOL considered. Declared before /:id.
+petitionRouter.post("/similar", requireAuth, similarRateLimiter, async (request, response, next) => {
+  try {
+    const input = similarPetitionsSchema.parse(request.body);
+    const pool = await Petition.find({ category: input.category, status: { $in: ["OPEN", "UNDER_REVIEW"] } })
+      .sort({ createdAt: -1 })
+      .limit(SIMILAR_POOL);
+    const scores = tfidfSimilarities(
+      `${input.title}. ${input.description}`,
+      pool.map((petition) => `${petition.title}. ${petition.description}`)
+    );
+    const ranked = pool
+      .map((petition, index) => ({ petition, score: scores[index]! }))
+      .filter((entry) => entry.score >= SIMILAR_PETITION_THRESHOLD)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, SIMILAR_LIMIT);
+    const signed = await signedPetitionIds(
+      ranked.map((entry) => entry.petition._id),
+      request.auth!.userId
+    );
+    return response.json({
+      petitions: ranked.map((entry) => ({
+        ...toPetitionSummary(entry.petition, signed.has(String(entry.petition._id)), viewerFrom(request)),
+        similarity: Math.round(entry.score * 1000) / 1000
+      }))
+    });
   } catch (error) {
     return next(error);
   }

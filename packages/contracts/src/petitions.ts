@@ -279,6 +279,18 @@ export const createPetitionSchema = z
 
 export type CreatePetitionInput = z.infer<typeof createPetitionSchema>;
 
+// "Similar petitions" lookup before publishing. Suggestions only: the
+// citizen decides whether to sign an existing petition instead; nothing is
+// merged or blocked.
+export const similarPetitionsSchema = z
+  .object({
+    category: z.enum(petitionCategories),
+    title: z.string().trim().min(3).max(petitionTitleMax),
+    description: z.string().trim().max(petitionDescriptionMax).default("")
+  })
+  .strict();
+export type SimilarPetitionsInput = z.infer<typeof similarPetitionsSchema>;
+
 /** A lifecycle action. Same shape as the civic transition contract. */
 export const petitionTransitionSchema = z
   .object({
