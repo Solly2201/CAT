@@ -4,7 +4,7 @@ on:
   push:
     # Research and feature branches are validated before they are merged,
     # not only once a pull request is opened.
-    branches: [master, main, "research/**", "feature/**"]
+    branches: [master, main, "research/**", "feature/**", "engineering/**"]
   pull_request:
 
 permissions:
