@@ -8,6 +8,7 @@ The severity split matters here: an emergency and a refusal must never
 reach retrieval, while a serious personal matter deliberately does, so
 the general law on the topic can be cited under the caution.
 """
+import pytest
 import os
 import sys
 
@@ -212,6 +213,7 @@ def test_safety_classifies_the_raw_query_not_the_normalised_one(monkeypatch):
     assert seen == []
 
 
+@pytest.mark.usefixtures("deterministic_routing")
 def test_normalised_text_reaches_retrieval_but_not_the_answer(monkeypatch):
     fake_search, calls = _tracking_search([BNSS_RESULT])
     monkeypatch.setattr(pipeline_module, "_search", fake_search)

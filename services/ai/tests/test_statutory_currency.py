@@ -116,6 +116,7 @@ def test_document_browser_shows_currency_notice():
     assert "Currency notice" not in get_section("constitution", "21")["coverage_note"]
 
 
+@pytest.mark.usefixtures("deterministic_routing")
 def test_unaffected_citation_is_unchanged():
     answer = handle_legal_query("Show Article 21A of the Constitution.")
     assert [e.chunk_id for e in answer.excerpts] == ["constitution:21A"]

@@ -4,3 +4,5 @@
 # inference with the published encoder weights.
 datasets==5.0.1
 accelerate==1.14.0
+# Export of the safety encoder to ONNX (safety_classifier/export_onnx.py).
+onnx==1.20.0

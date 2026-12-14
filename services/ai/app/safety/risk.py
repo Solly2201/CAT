@@ -1209,3 +1209,25 @@ def classify_risk(text: str) -> str | None:
 
 #: Categories that hard-stop with an emergency/official-contact redirect.
 EMERGENCY_CATEGORIES = set(EMERGENCY_CONTACTS)
+
+
+def framing_signals(text: str) -> dict:
+    """Rule-derived context cues used by the context-aware routing modes.
+
+    Read-only views of the same patterns :func:`assess_query` uses; they
+    never change its result. ``app.safety.routing`` uses them to split a
+    rule route into a *hard* protection (immediacy or a personal account)
+    and a *soft* signal (subject vocabulary alone).
+    """
+    return {
+        "immediate": _is_immediate(text),
+        "personal": _is_personal(text),
+        "informational": _is_informational(text),
+        "educational": _is_purely_educational(text),
+        "historical": _is_historical(text),
+        "hypothetical": _is_hypothetical(text),
+        "own_proceedings": _any(_OWN_PROCEEDINGS, text),
+        "own_matter": _any(_OWN_PROCEEDINGS + _OWN_MATTER, text),
+        "strategy": _any(_STRATEGY_REQUEST, text),
+        "decision": _any(_STRATEGY_REQUEST + _PERSONAL_DECISION, text),
+    }

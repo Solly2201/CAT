@@ -11,3 +11,6 @@
 sentence-transformers==6.3.0
 transformers==5.27.1
 filelock==4.5.2
+# Optional ONNX Runtime backend for the semantic safety encoder
+# (SEMANTIC_SAFETY_BACKEND=onnx; tokenizers comes with transformers).
+onnxruntime==1.31.0

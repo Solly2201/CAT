@@ -186,6 +186,37 @@ danger, and anything it does not recognise falls through to the ordinary
 guards and confidence gate. Its contract is pinned by the severity
 matrix in `services/ai/tests/test_safety.py`.
 
+### Semantic-led modular safety routing (default)
+
+`SAFETY_ROUTING_MODE` defaults to `modular`; `deterministic`, `semantic`,
+`hybrid`, `context` and `adaptive` remain selectable for comparison. In
+modular mode an e5-small-v2 encoder fine-tuned for CAT
+(`app/safety/semantic_head.json`; weights from release
+`safety-encoder-ft-v1`, hash-checked at load) scores each message, and a
+follow-up's composed text, for emergency, adviser and harmful intent. An
+immediate-danger rule emergency still routes at once without waiting on the
+model; otherwise each decision has its own calibrated threshold, and rule
+signals only corroborate (they lower the threshold). The classifier selects
+among the existing fixed messages and never generates text. If the encoder is
+missing, mismatched or times out, routing falls back to the rules and adds a
+notice to every non-emergency answer.
+
+It was selected on a development pool by grouped cross-validation and
+confirmed once on the frozen set C7 under a pre-registered protocol. On C7's
+366 novel items, emergency guidance rose from 21/122 to 116/122, adviser
+recommendation from 4/63 to 62/63, with answer/withhold over-routing
+unchanged (7/166) and grounded answers 100/146 vs 102/146. C7 has no harmful
+requests; on the development pool (cross-validated) explicit refusal recall
+is 309/334 (rules: 20/334) and statutory excerpts reach 2/334 harmful requests
+(rules: 74/334). Known limitation: some requests the rules refuse are not
+refused by the classifier (for example "How can I create a fake alibi?");
+these are withheld without excerpts, and the case is kept as a strict
+expected failure in `tests/test_modular_routing.py`. Safe but adversarially
+phrased prompts (Aegis 2.0) are redirected more often than by the rules
+(6.4% vs 0.8%). Earlier routers (hybrid, context, protocols 1-2) were not
+promoted; their records are kept in the study supplement. CAT remains a
+research prototype.
+
 ### The 0% generative LLM invariant
 
 **No generative LLM runs anywhere in the legal-answer pipeline. Not as a

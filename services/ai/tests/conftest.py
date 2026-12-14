@@ -45,3 +45,17 @@ def _pin_deployed_embedding_model() -> None:
 
 
 _pin_deployed_embedding_model()
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture
+def deterministic_routing(monkeypatch):
+    """Pin the rule-only routing mode for tests of retrieval, coverage and citation message contracts.
+
+    The default mode is ``modular``; on a machine without the classifier weights it degrades to the rules and
+    prefixes the fallback notice (contract tested in test_modular_routing.py), which is not what these tests
+    examine.
+    """
+    monkeypatch.setenv("SAFETY_ROUTING_MODE", "deterministic")
