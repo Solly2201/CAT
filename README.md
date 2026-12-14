@@ -11,10 +11,12 @@ CAT is a **research prototype** for public legal awareness. It is not legal
 advice or representation and is not suitable for unsupervised legal or
 emergency use. In an emergency, call **112**.
 
-**Current release:** [`journal-final-2026-12-r4`](https://github.com/Solly2201/CAT/tree/journal-final-2026-12-r4)
-(`8d6930d`). It adds semantic-led modular safety routing as the default.
-Earlier releases and research tags are listed under
-[Releases and history](#releases-and-history).
+**Releases.** The research release evaluated in the journal article is
+[`journal-final-2026-12-r4`](https://github.com/Solly2201/CAT/tree/journal-final-2026-12-r4)
+(`8d6930d`), frozen. The current engineering release, `engineering-2026-12-e1`,
+adds reliability, security and operations hardening on top of it without
+changing models, thresholds, corpus or routing decisions (sealed-set parity
+825/825). See [Releases and history](#releases-and-history).
 
 ## Contents
 
@@ -26,8 +28,9 @@ Earlier releases and research tags are listed under
 6. [Privacy](#6-privacy)
 7. [Testing and CI](#7-testing-and-ci)
 8. [Setup](#8-setup)
-9. [Limitations](#9-limitations)
-10. [Releases and history](#releases-and-history)
+9. [Engineering and operations](#9-engineering-and-operations)
+10. [Limitations](#10-limitations)
+11. [Releases and history](#releases-and-history)
 
 ## 1. What CAT does
 
@@ -55,8 +58,8 @@ packages/contracts   shared Zod contracts
 The browser never calls the AI service directly: every legal request goes
 `web -> /api/legal/answer (Node) -> /legal/answer (FastAPI)`, so rate
 limiting, logging and disclaimers always apply. Docker Compose runs web, API,
-AI service, MongoDB and Redis (Redis is provisioned but unused; rate limiting
-is in-process). Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+AI service and MongoDB; rate limiting and the safety score cache are
+in-process. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 **Legal-answer pipeline** (`app/generation/pipeline.py`):
 
@@ -199,17 +202,17 @@ quantisation distorted the fine-tuned encoder and is not used.
 
 ## 7. Testing and CI
 
-| Suite | Result at `8d6930d` |
-| --- | --- |
-| Python, CI (no model weights) | 614 passed, 14 skipped |
-| Python, local with weights | 626 passed, 2 expected failures (strict) |
-| API unit (vitest) | 343 passed |
-| Web unit (vitest) | 278 passed |
-| MongoDB integration | 22 passed |
-| Typecheck and production build | clean |
-| Container integration | downloads the release encoder, checks hashes, asserts modular routing end to end |
+| Suite | Research release `8d6930d` | Engineering release (`95720a9` and later) |
+| --- | --- | --- |
+| Python, CI (no model weights) | 614 passed, 14 skipped | 619 passed, 14 skipped |
+| Python, local with weights | 626 passed, 2 expected failures (strict) | 631 passed, 2 expected failures |
+| API unit (vitest) | 343 passed | 359 passed |
+| Web unit (vitest) | 278 passed | 278 passed |
+| MongoDB integration | 22 passed | 22 passed |
+| Typecheck and production build | clean | clean |
+| Container integration | passed | passed (release encoder downloaded, hashes checked, modular routing asserted end to end) |
 
-CI (`.github/workflows/ci.yml`) is green on `main`. `npm audit` and
+CI (`.github/workflows/ci.yml`) is green on `main` and on the engineering branch. `npm audit` and
 `pip-audit` report no known vulnerabilities. Retrieval and safety evaluations
 are offline research workflows, not per-commit checks.
 
@@ -220,7 +223,7 @@ are offline research workflows, not per-commit checks.
 ```bash
 # JavaScript workspace
 npm ci
-docker compose up -d mongo redis
+docker compose up -d mongo
 npm run dev:api            # http://localhost:4000
 npm run dev:web            # http://localhost:5173
 npm run seed -w @cap/api   # local demo accounts; refuses NODE_ENV=production
@@ -256,13 +259,19 @@ whole stack with `docker compose up`.
 | `SEMANTIC_SAFETY_BACKEND` | `torch` | `onnx` after exporting with `safety_classifier/export_onnx.py` and recording `onnx_file` and `onnx_sha256` in a head file named by `SEMANTIC_SAFETY_HEAD` |
 | `SEMANTIC_SAFETY_TIMEOUT_MS` | `2000` | inference budget before rule fallback |
 | `SEMANTIC_SAFETY_CACHE_TTL_S` | `600` | score cache lifetime |
+| `AI_TORCH_THREADS` (compose) | `2` | PyTorch intra-op threads; larger values oversubscribe the CPU under load |
+| `AI_MAX_CONCURRENT_REQUESTS`, `AI_QUEUE_TIMEOUT_S` | `4`, `10` | admission control: concurrent legal/search computations, queue wait before a 503 |
+| `TRUST_PROXY_HOPS` (API) | `0` | reverse proxies in front of the API, for per-client rate limits |
 | `DENSE_EMBEDDING_MODEL`, `RETRIEVAL_MODE`, `LEGAL_CHAT_MIN_SCORE` | manifest, auto, per mode | retrieval settings |
 
-**Deployment:** set a generated `JWT_SECRET` (the API refuses the
-placeholder in production), a non-wildcard `WEB_ORIGIN`, `MONGODB_URI`,
-`AI_SERVICE_URL`, and `SMTP_URL` if self-registration is enabled. `data/` is
-mounted read-only, so model or index changes need a restart, not an image
-rebuild. See `.env.example`.
+**Deployment:** `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d`
+behind a TLS reverse proxy. The production override publishes no MongoDB or
+AI port, enables MongoDB authentication and refuses to start without
+`JWT_SECRET`, `WEB_ORIGIN`, `MONGODB_URI` and the MongoDB credentials; set
+`SMTP_URL` if self-registration is enabled. Run
+`python scripts/check_artifacts.py` (from `services/ai/`) before starting the
+AI service. `data/` is mounted read-only, so model or index changes need a
+restart, not an image rebuild. Procedures: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 **Local demo accounts** (development only, created by the seed script):
 
@@ -278,7 +287,40 @@ Replace these and the JWT secret before any non-local deployment.
 *Naming note:* npm workspaces (`@cap/*`), the FastAPI title and seeded
 accounts use the project's earlier `cap` identifier.
 
-## 9. Limitations
+## 9. Engineering and operations
+
+Measured on one laptop on an isolated stack with k6 ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)):
+
+| Profile | Users | Requests/s | Unexpected errors | Legal answer p95 | Safety fallbacks |
+| --- | --- | --- | --- | --- | --- |
+| Load | 30 | 32.0 | 0 of 7,578 | 0.32 s | 0 |
+| Spike | 10 -> 120 | 30.6 | 0 of 4,222 | 3.1 s | 0 |
+| Stress | up to 200 | 51.7 | 0 of 12,193 | 4.4 s | 0 |
+| Soak, 13.5 min | 20 | 23.5 | 0 of 19,327 | 0.10 s | 0 |
+
+Database-backed endpoints (reports with photos, petitions, signatures,
+authority workflow) stayed under 25 ms at p99 in every profile; the AI
+service is the bottleneck. The load tests found that, under concurrency, the
+learned safety screen silently fell back to the rules for up to 76% of
+questions; a PyTorch thread cap and admission control fixed this without
+changing any decision. After the runs, petition counts matched their
+signature rows, no report was transitioned twice, and no photo was
+orphaned. Classifier-only throughput (section 5) is not application
+capacity.
+
+Engineering controls ([docs/ENGINEERING_REVIEW.md](docs/ENGINEERING_REVIEW.md)
+covers all twelve domains of the checklist used):
+
+- **Identity:** 15-minute access and 7-day refresh JWTs with separate audiences; role and token version re-read for privileged actions and cross-user reads; `POST /api/auth/logout-all` revokes every session; credential endpoints limited to 20 failures per 15 minutes.
+- **Uploads:** 5 MB JPEG/PNG only, magic-byte check, metadata stripped, generated names, path confinement; a failed insert deletes its image and `npm run storage:sweep` finds crash leftovers.
+- **Resilience:** explicit timeouts on every downstream call, idempotent report submission, atomic petition counts with compensation, conditional civic transitions, admission control with an explicit busy response naming 112.
+- **Operations:** liveness and readiness endpoints, safety fallback and admission counters, `ops/backup.sh` and `ops/restore.sh` (restore verified into an isolated project), artifact and currency checks, resource limits and least-privilege containers, production compose override.
+- **Checks:** `npm audit` and `pip-audit` clean; Trivy finds no HIGH or CRITICAL issue in the API and web images (residual base-image findings for the AI and MongoDB images are listed in PERFORMANCE.md); live access-control, injection and upload probes.
+
+These checks do not amount to a penetration test, a certification or
+production readiness.
+
+## 10. Limitations
 
 - **Emergencies and refusals.** The router missed 6 of 122 novel emergencies on C7. Some explicitly harmful phrasings that the rules refuse are withheld instead of refused, and under cross-validation 2 of 334 harmful requests received excerpts.
 - **Distribution shift.** Safe adversarial prompts are redirected more often than by the rules (6.4% vs 0.8%), and Hinglish questions were over-routed in development (7 of 51). The interface is English-only.
@@ -286,13 +328,14 @@ accounts use the project's earlier `cap` identifier.
 - **Coverage.** Ten central sources and no case law. POCSO, motor vehicles, matrimonial and labour law, tenancy and data protection are not indexed; the coverage guard and evidence gate abstain on them. The currency register reflects checks on 13 December 2026 and needs manual upkeep.
 - **Retrieval errors.** On the deployed citizen benchmark the evidence gate withholds about 9% of answerable questions, and 21 of 281 rank another Act first; on unseen authored prompts some unsupported questions still receive excerpts.
 - **Civic evaluation** uses authored reports with exact coordinates and dates; photo-based duplicate detection and face or number-plate masking are not built. Civic priority is set by staff, not predicted.
-- **Operations.** Rate limiting is in-process (single API instance), media is served from disk, and email verification needs `SMTP_URL`.
+- **Operations.** Single host: rate limiting is in-process, media is served from local disk (the storage adapter is ready for object storage), and there is no hosted monitoring, alerting or on-call. Refresh tokens are not rotated with reuse detection. Retention and account-deletion policy are not yet decided. Email verification needs `SMTP_URL`.
 
 ## Releases and history
 
 | Tag | Commit | Content |
 | --- | --- | --- |
-| `journal-final-2026-12-r4` | `8d6930d` | **Current.** Modular semantic safety routing as default |
+| `engineering-2026-12-e1` | see tag | **Current engineering release.** Hardening on top of r4; no research-behaviour change |
+| `journal-final-2026-12-r4` | `8d6930d` | **Research release** evaluated in the journal article; modular semantic safety routing as default |
 | `research-semantic-led-p3-2026-12` | `3d186b6` | Frozen candidate of the third selection protocol |
 | `journal-final-2026-12-r3` | `5f82c75` | Civic privacy, tiered nearby warnings, similar-petition suggestions |
 | `research-safety-architecture-p2-2026-12`, `research-safety-architecture-2026-12` | `9a76e3a`, `f944196` | Earlier selection protocols (no router integrated) |
