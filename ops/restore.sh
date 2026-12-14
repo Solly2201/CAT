@@ -10,6 +10,8 @@
 # Test restores belong in an isolated compose project, e.g.
 #   COMPOSE="docker compose -p cat-restore-test" ops/restore.sh backups <stamp>
 set -eu
+# Git Bash on Windows would rewrite container paths such as /data/uploads.
+export MSYS_NO_PATHCONV=1
 COMPOSE=${COMPOSE:-docker compose}
 DIR=${1:?backup directory}
 STAMP=${2:?backup stamp}

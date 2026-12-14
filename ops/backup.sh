@@ -12,6 +12,8 @@
 # database. Corpus, index and model files are not included; they are
 # rebuilt or downloaded (see docs/OPERATIONS.md).
 set -eu
+# Git Bash on Windows would rewrite container paths such as /data/uploads.
+export MSYS_NO_PATHCONV=1
 COMPOSE=${COMPOSE:-docker compose}
 OUT=${1:-./backups}
 DB=${MONGO_DB:-cap}

@@ -38,8 +38,6 @@ export const createApp = () => {
   if (env.TRUST_PROXY_HOPS > 0) app.set("trust proxy", env.TRUST_PROXY_HOPS);
   app.use(helmet());
   app.use(cors({ origin: env.WEB_ORIGIN, credentials: false }));
-  app.use(express.json({ limit: "1mb" }));
-
   app.use(
     pinoHttp({
       logger,
@@ -56,6 +54,10 @@ export const createApp = () => {
       ...requestLoggingOptions
     })
   );
+
+  // After the logger, so a body that fails to parse is still logged with its
+  // request id (and the error handler always has request.log).
+  app.use(express.json({ limit: "1mb" }));
 
   // Health checks are registered BEFORE the rate limiter, deliberately.
   //
@@ -107,9 +109,18 @@ export const createApp = () => {
     if (error instanceof ZodError) {
       return response.status(400).json({ message: "Invalid request data.", issues: error.flatten() });
     }
+    // body-parser rejections carry their own client-error status: malformed
+    // JSON is 400 and an oversized body 413. Anything else is our fault.
+    const parserType = (error as { type?: unknown })?.type;
+    if (parserType === "entity.parse.failed") {
+      return response.status(400).json({ message: "The request body is not valid JSON." });
+    }
+    if (parserType === "entity.too.large") {
+      return response.status(413).json({ message: "The request body is too large." });
+    }
     // request.log carries the request id, so a 500 in the logs can be
     // traced back to the request that produced it.
-    request.log.error(
+    (request.log ?? logger).error(
       { err: error, route: request.originalUrl.split("?")[0], method: request.method },
       "Unhandled request error"
     );

@@ -48,3 +48,26 @@ describe("request correlation", () => {
     expect(response.status).toBe(200);
   });
 });
+
+describe("request body errors", () => {
+  it("answers malformed JSON with a JSON 400, not a stack trace", async () => {
+    const response = await request(createApp())
+      .post("/api/legal/answer")
+      .set("Content-Type", "application/json")
+      .send('{"question": ');
+
+    expect(response.status).toBe(400);
+    expect(response.type).toBe("application/json");
+    expect(JSON.stringify(response.body)).not.toMatch(/at |TypeError/);
+  });
+
+  it("answers an oversized body with 413", async () => {
+    const response = await request(createApp())
+      .post("/api/legal/answer")
+      .set("Content-Type", "application/json")
+      .send(JSON.stringify({ question: "a".repeat(1_100_000) }));
+
+    expect(response.status).toBe(413);
+    expect(response.type).toBe("application/json");
+  });
+});

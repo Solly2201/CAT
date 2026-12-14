@@ -45,3 +45,6 @@ services/ai/checkpoints/
 
 # Local backups written by ops/backup.sh (contain personal data)
 backups/
+
+# k6 summary exports from local runs
+perf/.out_*.json
