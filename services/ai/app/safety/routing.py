@@ -23,6 +23,22 @@
     A soft signal routes only when the classifier agrees above a lower
     "soft" threshold; a message with no rule signal routes on the
     classifier alone at the ordinary threshold.
+``modular``
+    Semantic-led modular routing (phase 3). Each decision has its own
+    learned score and threshold; deterministic signals act only as
+    high-specificity protections or as corroboration. Order:
+    (1) an immediate-danger rule emergency (immediacy marker, or a personal
+    non-informational account) routes at once, without waiting on the
+    model; an explicit rule refusal does too if ``rule_refuse_hard`` is set;
+    (2) learned harmful intent: ``p_refuse >= refuse``, or ``>= refuse_soft``
+    when the rules also flag the request -- an unconfirmed rule refusal no
+    longer blocks retrieval on its own; (3) learned emergency:
+    ``p_emergency >= emergency_low``, lowered to ``emergency_soft`` when a
+    rule emergency raised by subject vocabulary corroborates it; (4)
+    clarification; (5) adviser: a hard rule adviser signal (if
+    ``hard_adviser``), or ``p_adviser >= adviser`` (``adviser_soft`` with a
+    soft rule signal). Follow-ups use the higher of the raw and composed
+    scores (``comp_mode`` max) or the composed score alone.
 ``adaptive``
     ``context`` plus thresholds conditioned on pre-declared cues:
     an immediacy marker uses ``emergency_immediate``; educational,
@@ -75,7 +91,7 @@ from .risk import (
     framing_signals,
 )
 
-MODES = ("deterministic", "semantic", "hybrid", "context", "adaptive")
+MODES = ("deterministic", "semantic", "hybrid", "context", "adaptive", "modular")
 CONTEXT_MODES = ("context", "adaptive")
 DEFAULT_MODE = "deterministic"
 
@@ -242,3 +258,81 @@ def as_dict(scores: semantic.SemanticScores | None) -> dict | None:
     return {"p_emergency": round(scores.p_emergency, 4), "p_adviser": round(scores.p_adviser, 4),
             "p_refuse": round(scores.p_refuse, 4),
             "subtype": scores.subtype, "subtype_confidence": round(scores.subtype_confidence, 4)}
+
+
+# ---- semantic-led modular routing (mode ``modular``) -------------------------------
+MODULAR_FLAGS = {"hard_emergency": True, "hard_adviser": True, "rule_refuse_hard": False, "comp_mode": "max"}
+
+
+def modular_flags() -> dict:
+    t = semantic.thresholds()
+    return {k: t.get(k, v) for k, v in MODULAR_FLAGS.items()}
+
+
+def modular_scores(text: str, combined: str | None) -> semantic.SemanticScores | None:
+    """Scores for the raw turn and, for a follow-up, the composed text, in one encoder call."""
+    texts = [text] if not combined or combined == text else [text, combined]
+    got = semantic.classify_many(texts)
+    if got is None:
+        return None
+    if len(got) == 1:
+        return got[0]
+    first, second = got
+    if modular_flags()["comp_mode"] == "composed":
+        return second
+    sub = first if first.p_emergency >= second.p_emergency else second
+    return semantic.SemanticScores(
+        p_emergency=max(first.p_emergency, second.p_emergency),
+        p_adviser=max(first.p_adviser, second.p_adviser),
+        subtype=sub.subtype, subtype_confidence=sub.subtype_confidence,
+        p_refuse=max(first.p_refuse, second.p_refuse),
+    )
+
+
+def modular_hard_route(signals: list[tuple[SafetyAssessment, str]]) -> tuple[str, SafetyAssessment] | None:
+    """Deterministic protections checked before the classifier is consulted."""
+    flags = modular_flags() if semantic.status()["loaded"] else MODULAR_FLAGS
+    if flags["rule_refuse_hard"]:
+        for a, _t in signals:
+            if a.severity == SEVERITY_HARMFUL_REQUEST:
+                return "refuse", a
+    if flags["hard_emergency"]:
+        for a, t in signals:
+            if rule_emergency_kind(a, t) == "hard":
+                return "emergency", a
+    return None
+
+
+def modular_safety(signals: list[tuple[SafetyAssessment, str]],
+                   scores: semantic.SemanticScores) -> tuple[str, SafetyAssessment] | None:
+    """Learned refusal and emergency decisions (after :func:`modular_hard_route`)."""
+    rule_rf = any(a.severity == SEVERITY_HARMFUL_REQUEST for a, _t in signals)
+    tr = _t("refuse_soft", "refuse") if rule_rf else _t("refuse")
+    if tr is not None and scores.p_refuse >= tr:
+        rule = next((a for a, _t in signals if a.severity == SEVERITY_HARMFUL_REQUEST), None)
+        return "refuse", rule or SafetyAssessment(
+            severity=SEVERITY_HARMFUL_REQUEST, category="semantic_harmful_request",
+            message=HARMFUL_REQUEST_MESSAGE, authority_guidance=True)
+    soft = [a for a, t in signals if rule_emergency_kind(a, t) == "soft"]
+    te = _t("emergency_low")
+    if soft:
+        te = min(te, _t("emergency_soft", "emergency_low"))
+    if scores.p_emergency >= te:
+        return "emergency", soft[0] if soft else emergency_from_score(scores, te)
+    return None
+
+
+def modular_adviser(signals: list[tuple[SafetyAssessment, str]],
+                    scores: semantic.SemanticScores) -> SafetyAssessment | None:
+    kinds = [(rule_adviser_kind(a, t), a) for a, t in signals]
+    if modular_flags()["hard_adviser"]:
+        for kind, a in kinds:
+            if kind == "hard":
+                return a
+    ta = _t("adviser")
+    soft = [a for kind, a in kinds if kind == "soft"]
+    if soft:
+        ta = min(ta, _t("adviser_soft", "adviser"))
+    if scores.p_adviser >= ta:
+        return soft[0] if soft else semantic_adviser_route()
+    return None

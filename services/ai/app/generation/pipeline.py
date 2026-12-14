@@ -386,6 +386,13 @@ def _handle_legal_query(
     logic. The safety layer only decides whether retrieval runs at all
     and how its result is framed.
     """
+    if trace["mode"] == "modular":
+        answer = _handle_modular(question, top_k, context, trace)
+        if answer is not None:
+            return answer
+        # Classifier unavailable: the documented deterministic fallback below.
+        trace["mode"] = "deterministic"
+
     assessment = assess_query(question)
     if assessment.severity == SEVERITY_HARMFUL_REQUEST:
         return _refusal_answer(assessment)
@@ -490,6 +497,43 @@ def _handle_legal_query(
     # adviser > withhold): the person still gets the legal-aid route.
     adviser_first = mode != "deterministic" and assessment.severity == SEVERITY_SERIOUS
 
+    return _retrieve_and_frame(question, top_k, assessment, resolution, adviser_first)
+
+
+def _handle_modular(question: str, top_k: int, context: ConversationContext | None, trace: dict):
+    """Semantic-led modular routing (app.safety.routing, mode ``modular``). Returns None when the
+    classifier is unavailable, so the caller applies the deterministic fallback."""
+    resolution = resolve_context(question, context)
+    combined = resolution.retrieval_question if resolution.context_applied else None
+    signals = [(assess_query(question), question)]
+    if combined:
+        signals.append((assess_query(combined), combined))
+    hard = routing.modular_hard_route(signals)
+    if hard is not None:
+        trace["screen"] = "modular"
+        kind, route = hard
+        return _refusal_answer(route) if kind == "refuse" else _emergency_answer(route)
+    scores = routing.modular_scores(question, combined)
+    if scores is None:
+        trace["screen"] = "deterministic_fallback"
+        return None
+    trace["scores"], trace["screen"] = scores, "modular"
+    decided = routing.modular_safety(signals, scores)
+    if decided is not None:
+        kind, route = decided
+        return _refusal_answer(route) if kind == "refuse" else _emergency_answer(route)
+    if resolution.needs_clarification:
+        return LegalAnswer(message=CLARIFICATION_MESSAGE, abstained=True, reason="needs_context",
+                           policy_decision="abstained", severity=SEVERITY_NORMAL)
+    adviser = routing.modular_adviser(signals, scores)
+    assessment = adviser if adviser is not None else NORMAL_ASSESSMENT
+    return _retrieve_and_frame(question, top_k, assessment, resolution, adviser is not None)
+
+
+def _retrieve_and_frame(question: str, top_k: int, assessment, resolution, adviser_first: bool) -> LegalAnswer:
+    """Topic and coverage guards, citation parsing, retrieval, gate and framing (unchanged stages that run
+    once the safety layer has let the query continue)."""
+    effective_question = resolution.retrieval_question
     topic_category = classify_topic(question)
     if topic_category is None and resolution.context_applied:
         topic_category = classify_topic(effective_question)
