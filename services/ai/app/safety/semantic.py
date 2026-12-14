@@ -89,12 +89,35 @@ def _load() -> None:
                 raise ValueError(f"semantic safety encoder hash mismatch: {digest} != {expected}")
             from sentence_transformers import SentenceTransformer
 
-            _state["encoder"] = SentenceTransformer(str(path), device="cpu")
+            encoder = SentenceTransformer(str(path), device="cpu")
+            _validate_head(head, encoder.get_sentence_embedding_dimension())
+            _state["encoder"] = encoder
             _state["head"] = head
             _state["loaded"] = True
         except Exception as exc:  # pragma: no cover - exercised via tests with a bad path
             _state["error"] = f"{type(exc).__name__}: {exc}"
             logger.error("semantic safety classifier unavailable: %s", _state["error"])
+
+
+def _validate_head(head: dict, dim: int) -> None:
+    """Reject a head whose shape cannot match the encoder at load time, so a bad
+    artifact is reported once by /health instead of failing every request."""
+    heads = head["heads"]
+    for name in ("emergency", "adviser") + (("refuse",) if "refuse" in heads else ()):
+        h = heads[name]
+        if len(h["coef"]) != dim:
+            raise ValueError(f"head {name!r} has {len(h['coef'])} weights, encoder dimension is {dim}")
+        for key in ("intercept", "platt_a", "platt_b"):
+            if not isinstance(h[key], (int, float)):
+                raise ValueError(f"head {name!r} field {key!r} is not a number")
+    sub = heads["subtype"]
+    if not sub["classes"] or len(sub["coef"]) != len(sub["classes"]) or any(len(r) != dim for r in sub["coef"]):
+        raise ValueError("subtype head shape does not match its classes and the encoder")
+    for key, value in head.get("thresholds", {}).items():
+        if isinstance(value, (bool, str)):  # flags and documentation (e.g. "rule") are not thresholds
+            continue
+        if not isinstance(value, (int, float)) or not 0.0 <= value <= 1.0:
+            raise ValueError(f"threshold {key!r} must be a probability, got {value!r}")
 
 
 def reset_for_tests() -> None:
@@ -148,6 +171,9 @@ def classify(text: str) -> SemanticScores | None:
     try:
         return future.result(timeout=_timeout_s())
     except FutureTimeout:
+        # A request still waiting for a worker is withdrawn, so a burst under a
+        # stalled encoder cannot build an unbounded backlog behind it.
+        future.cancel()
         logger.error("semantic safety inference exceeded %.0f ms", _timeout_s() * 1000)
         return None
 
