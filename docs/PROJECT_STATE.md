@@ -2,6 +2,16 @@
 
 ## Journal release
 
+**December 2026 hybrid-safety study (branch `research/hybrid-safety`, tag
+`research-hybrid-safety-eval-2026-12`; production unchanged at
+`journal-final-2026-12-r2`).** A third 300-prompt confirmation set and its
+protocol were frozen at `3d35ac4` before a semantic safety classifier was
+developed (`4610219`). One execution compared deterministic (A), semantic
+(B) and hybrid (C) routing: A met 4/6 criteria, B 6/6, C 5/6 (over-routing
+6/160 > 3). The pre-declared promotion rule names C, so production stays
+deterministic and the classifier is experimental. See
+`eval/confirmation3/RESULTS.md`.
+
 **December 2026 post-confirmation revision (`journal-final-2026-12-r2`).**
 The first 260-prompt confirmation set met three of six pre-declared
 criteria; those results stand unchanged. Its failures then became

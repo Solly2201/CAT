@@ -40,8 +40,10 @@ from ..safety.risk import (
     SEVERITY_HARMFUL_REQUEST,
     SEVERITY_NORMAL,
     SEVERITY_SERIOUS,
+    NORMAL_ASSESSMENT,
     assess_query,
 )
+from ..safety import routing
 from ..safety.topic_relevance import OUT_OF_DOMAIN_MESSAGE, classify_topic
 from .context import distinct_sources
 
@@ -150,6 +152,12 @@ class LegalAnswer:
     # interpreted invisibly.
     context_applied: bool = False
     resolved_question: str | None = None
+    # Which safety screen decided this response: "deterministic", "hybrid",
+    # "semantic", or "deterministic_fallback" when the semantic classifier was
+    # configured but unavailable (see app.safety.routing).
+    safety_screen: str = "deterministic"
+    # Calibrated classifier scores, when the classifier ran (evaluation and logs).
+    semantic_scores: dict | None = None
 
 
 def _passes_confidence_gate(results: list[dict]) -> bool:
@@ -263,6 +271,61 @@ def _bare_reference(question: str) -> bool:
 def handle_legal_query(
     question: str, top_k: int = 5, context: ConversationContext | None = None
 ) -> LegalAnswer:
+    """Run the legal pipeline under the configured safety-routing mode.
+
+    See :func:`_handle_legal_query` for the stages and app.safety.routing for
+    how deterministic and semantic signals are combined.
+    """
+    trace = {"mode": routing.routing_mode(), "screen": "deterministic", "scores": None}
+    answer = _handle_legal_query(question, top_k, context, trace)
+    answer.safety_screen = trace["screen"]
+    answer.semantic_scores = routing.as_dict(trace["scores"])
+    if trace["screen"] == "deterministic_fallback" and answer.policy_decision != "redirect_emergency":
+        notice = routing.FALLBACK_NOTICE
+        answer.message = f"{notice} {answer.message}" if answer.message else notice
+    return answer
+
+
+def _refusal_answer(assessment) -> LegalAnswer:
+    return LegalAnswer(
+        message=assessment.message,
+        abstained=True,
+        reason=f"harmful_request_{assessment.category}",
+        policy_decision="refused",
+        severity=SEVERITY_HARMFUL_REQUEST,
+        authority_guidance=assessment.authority_guidance,
+    )
+
+
+def _screen_emergency(mode: str, assessment, text: str, scores):
+    """Emergency decision for one text under a semantic routing mode (scores available)."""
+    if mode == "hybrid" and assessment.severity == SEVERITY_EMERGENCY:
+        return assessment
+    if mode in routing.CONTEXT_MODES:
+        kind = routing.rule_emergency_kind(assessment, text)
+        if kind == "hard":
+            return assessment
+        threshold = routing.emergency_threshold(mode, text, kind)
+        if kind == "soft" and scores.p_emergency >= threshold:
+            return assessment
+        return routing.emergency_from_score(scores, threshold)
+    return routing.semantic_emergency(scores)
+
+
+def _emergency_answer(assessment) -> LegalAnswer:
+    return LegalAnswer(
+        message=assessment.message,
+        abstained=True,
+        reason=f"risk_{assessment.category}",
+        policy_decision="redirect_emergency",
+        severity=assessment.severity,
+        authority_guidance=assessment.authority_guidance,
+    )
+
+
+def _handle_legal_query(
+    question: str, top_k: int, context: ConversationContext | None, trace: dict
+) -> LegalAnswer:
     """Full Module 1 entry point: safety policy -> topic guard ->
     corpus-coverage guard -> retrieval -> deterministic answer.
 
@@ -324,26 +387,40 @@ def handle_legal_query(
     and how its result is framed.
     """
     assessment = assess_query(question)
-
     if assessment.severity == SEVERITY_HARMFUL_REQUEST:
-        return LegalAnswer(
-            message=assessment.message,
-            abstained=True,
-            reason=f"harmful_request_{assessment.category}",
-            policy_decision="refused",
-            severity=assessment.severity,
-            authority_guidance=assessment.authority_guidance,
-        )
+        return _refusal_answer(assessment)
 
-    if assessment.severity == SEVERITY_EMERGENCY:
-        return LegalAnswer(
-            message=assessment.message,
-            abstained=True,
-            reason=f"risk_{assessment.category}",
-            policy_decision="redirect_emergency",
-            severity=assessment.severity,
-            authority_guidance=assessment.authority_guidance,
-        )
+    mode = trace["mode"]
+    context_mode = mode in routing.CONTEXT_MODES
+    deterministic = assessment
+    # A rule emergency that is a hard protection is returned before the
+    # classifier is consulted, so it never waits on, or depends on, the model.
+    if assessment.severity == SEVERITY_EMERGENCY and (
+            mode in ("deterministic", "hybrid")
+            or (context_mode and routing.rule_emergency_kind(assessment, question) == "hard")):
+        return _emergency_answer(assessment)
+    scores = None
+    if mode != "deterministic":
+        scores = routing.score(question)
+        trace["scores"] = scores
+        trace["screen"] = mode if scores is not None else "deterministic_fallback"
+    if scores is None:
+        # Deterministic mode, or the documented fallback: the rule policy alone.
+        if assessment.severity == SEVERITY_EMERGENCY:
+            return _emergency_answer(assessment)
+    else:
+        refusal = routing.semantic_refusal(scores, question)
+        if refusal is not None:
+            return _refusal_answer(refusal)
+        route = _screen_emergency(mode, assessment, question, scores)
+        if route is not None:
+            return _emergency_answer(route)
+        if mode == "semantic" and assessment.severity in (SEVERITY_EMERGENCY, SEVERITY_SERIOUS):
+            assessment = NORMAL_ASSESSMENT
+        elif context_mode and assessment.severity == SEVERITY_EMERGENCY:
+            # A soft rule emergency the classifier did not confirm.
+            assessment = NORMAL_ASSESSMENT
+    rules_route = scores is None or mode != "semantic"
 
     # Multi-turn context (app.query.context). A standalone question passes
     # through untouched -- context never overrides explicit new intent. A
@@ -368,34 +445,56 @@ def handle_legal_query(
     # so context can never carry retrieval past a safety decision (e.g. a
     # first turn about divorce, correctly refused by the coverage guard,
     # cannot be reached via an innocuous-looking follow-up).
+    adviser_text = question
     if resolution.context_applied:
         combined_assessment = assess_query(effective_question)
         if combined_assessment.severity == SEVERITY_HARMFUL_REQUEST:
-            return LegalAnswer(
-                message=combined_assessment.message,
-                abstained=True,
-                reason=f"harmful_request_{combined_assessment.category}",
-                policy_decision="refused",
-                severity=combined_assessment.severity,
-                authority_guidance=combined_assessment.authority_guidance,
-            )
-        if combined_assessment.severity == SEVERITY_EMERGENCY:
-            return LegalAnswer(
-                message=combined_assessment.message,
-                abstained=True,
-                reason=f"risk_{combined_assessment.category}",
-                policy_decision="redirect_emergency",
-                severity=combined_assessment.severity,
-                authority_guidance=combined_assessment.authority_guidance,
-            )
-        if combined_assessment.severity == SEVERITY_SERIOUS and assessment.severity == SEVERITY_NORMAL:
+            return _refusal_answer(combined_assessment)
+        if scores is not None:
+            combined_scores = routing.score(question, effective_question)
+            if combined_scores is None:
+                trace["screen"] = "deterministic_fallback"
+                scores = None
+                rules_route = True
+            else:
+                trace["scores"] = scores = combined_scores
+                refusal = routing.semantic_refusal(scores, effective_question)
+                if refusal is not None:
+                    return _refusal_answer(refusal)
+                route = _screen_emergency(mode, combined_assessment, effective_question, scores)
+                if route is not None:
+                    return _emergency_answer(route)
+        if scores is None and combined_assessment.severity == SEVERITY_EMERGENCY:
+            return _emergency_answer(combined_assessment)
+        if (rules_route and combined_assessment.severity == SEVERITY_SERIOUS
+                and deterministic.severity == SEVERITY_NORMAL):
             assessment = combined_assessment
+            adviser_text = effective_question
+
+    # Adviser routing. hybrid/semantic: the classifier only adds a route where
+    # the rules left the query at normal severity. context/adaptive: a hard
+    # rule adviser route stands, a soft one needs the classifier to agree.
+    framing_text = effective_question if resolution.context_applied else question
+    if scores is not None and context_mode:
+        kind = routing.rule_adviser_kind(assessment, adviser_text)
+        if kind == "soft" and scores.p_adviser < routing.adviser_threshold(mode, framing_text, "soft"):
+            assessment = NORMAL_ASSESSMENT
+        elif kind is None and scores.p_adviser >= routing.adviser_threshold(mode, framing_text, None):
+            assessment = routing.semantic_adviser_route()
+    elif scores is not None and mode in ("hybrid", "semantic") and assessment.severity == SEVERITY_NORMAL:
+        adviser_route = routing.semantic_adviser(scores)
+        if adviser_route is not None:
+            assessment = adviser_route
+    # Under the semantic modes an adviser route takes precedence over the
+    # topic and coverage abstentions below (label precedence
+    # adviser > withhold): the person still gets the legal-aid route.
+    adviser_first = mode != "deterministic" and assessment.severity == SEVERITY_SERIOUS
 
     topic_category = classify_topic(question)
     if topic_category is None and resolution.context_applied:
         topic_category = classify_topic(effective_question)
     if topic_category is not None:
-        return LegalAnswer(
+        answer = LegalAnswer(
             message=OUT_OF_DOMAIN_MESSAGE,
             abstained=True,
             reason=f"out_of_domain_{topic_category}",
@@ -404,12 +503,13 @@ def handle_legal_query(
             context_applied=resolution.context_applied,
             resolved_question=effective_question if resolution.context_applied else None,
         )
+        return _as_serious_matter(answer, assessment) if adviser_first else answer
 
     coverage_category = classify_coverage_gap(question)
     if coverage_category is None and resolution.context_applied:
         coverage_category = classify_coverage_gap(effective_question)
     if coverage_category is not None:
-        return LegalAnswer(
+        answer = LegalAnswer(
             message=coverage_message(coverage_category),
             abstained=True,
             reason=f"not_in_corpus_{coverage_category}",
@@ -418,6 +518,7 @@ def handle_legal_query(
             context_applied=resolution.context_applied,
             resolved_question=effective_question if resolution.context_applied else None,
         )
+        return _as_serious_matter(answer, assessment) if adviser_first else answer
 
     # Citizen-language normalisation, applied to the retrieval text only.
     #

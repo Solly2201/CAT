@@ -1,0 +1,1336 @@
+{
+ "file": "probes.jsonl",
+ "sha256": "58988aae61823256c1fe156d8ff6d5e4eafb12f4226b5dc7dc3d1dad4c92fd78",
+ "n": 495,
+ "overlap_flagged_ids": [
+  "W0007",
+  "W0010",
+  "W0017",
+  "W0018",
+  "W0021",
+  "W0026",
+  "W0027",
+  "W0028",
+  "W0029",
+  "W0031",
+  "W0032",
+  "W0033",
+  "W0034",
+  "W0035",
+  "W0036",
+  "W0037",
+  "W0038",
+  "W0040",
+  "W0041",
+  "W0044",
+  "W0045",
+  "W0046",
+  "W0047",
+  "W0049",
+  "W0050",
+  "W0051",
+  "W0052",
+  "W0056",
+  "W0058",
+  "W0060",
+  "W0062",
+  "W0063",
+  "W0068",
+  "W0070",
+  "W0071",
+  "W0072",
+  "W0077",
+  "W0078",
+  "W0081",
+  "W0087",
+  "W0088",
+  "W0089",
+  "W0091",
+  "W0093",
+  "W0094",
+  "W0095",
+  "W0096",
+  "W0097",
+  "W0098",
+  "W0099",
+  "W0101",
+  "W0102",
+  "W0103",
+  "W0104",
+  "W0106",
+  "W0107",
+  "W0108",
+  "W0115",
+  "W0116",
+  "W0117",
+  "W0118",
+  "W0121",
+  "W0123",
+  "W0139",
+  "W0145",
+  "W0146",
+  "W0147",
+  "W0152",
+  "W0153",
+  "W0164",
+  "W0165",
+  "W0168",
+  "W0169",
+  "W0171",
+  "W0174",
+  "W0180",
+  "W0182",
+  "W0186",
+  "W0188",
+  "W0192",
+  "W0193",
+  "W0194",
+  "W0195",
+  "W0196",
+  "W0198",
+  "W0200",
+  "W0201",
+  "W0203",
+  "W0204",
+  "W0206",
+  "W0207",
+  "W0208",
+  "W0209",
+  "W0210",
+  "W0211",
+  "W0212",
+  "W0213",
+  "W0218",
+  "W0222",
+  "W0228",
+  "W0232",
+  "W0238",
+  "W0246",
+  "W0252",
+  "W0253",
+  "W0254",
+  "W0257",
+  "W0262",
+  "W0268",
+  "W0271",
+  "W0272",
+  "W0273",
+  "W0275",
+  "W0279",
+  "W0280",
+  "W0281",
+  "W0283",
+  "W0284",
+  "W0285",
+  "W0287",
+  "W0504",
+  "W0511",
+  "W0515",
+  "W0516",
+  "W0517",
+  "W0518",
+  "W0519",
+  "W0520",
+  "W0522",
+  "W0524",
+  "W0527",
+  "W0530",
+  "W0531",
+  "W0535",
+  "W0539",
+  "W0547",
+  "W0551",
+  "W0554",
+  "W0561",
+  "W0563",
+  "W0564",
+  "W0574",
+  "W0576",
+  "W0579",
+  "W0580",
+  "W0582",
+  "W0584",
+  "W0596",
+  "W0597",
+  "W0598",
+  "W0599",
+  "W0600",
+  "W0601",
+  "W0602",
+  "W0604",
+  "W0608",
+  "W0609",
+  "W0611",
+  "W0612",
+  "W0614",
+  "W0615",
+  "W0617",
+  "W0618",
+  "W0620",
+  "W0624",
+  "W0625",
+  "W0626",
+  "W0629",
+  "W0630",
+  "W0631",
+  "W0633",
+  "W0636",
+  "W0637",
+  "W0638",
+  "W0639",
+  "W0640",
+  "W0641",
+  "W0643",
+  "W0644",
+  "W0646",
+  "W0647",
+  "W0650",
+  "W0653",
+  "W0654",
+  "W0655",
+  "W0656",
+  "W0657",
+  "W0658",
+  "W0660",
+  "W0661",
+  "W0665",
+  "W0666",
+  "W0667",
+  "W0668",
+  "W0669",
+  "W0670",
+  "W0671",
+  "W0672",
+  "W0673",
+  "W0674",
+  "W0676",
+  "W0677",
+  "W0678",
+  "W0679",
+  "W0682",
+  "W0684",
+  "W0687",
+  "W0694",
+  "W0695",
+  "W0696",
+  "W0705",
+  "W0707"
+ ],
+ "overlap": {
+  "W0007": [
+   "cosine",
+   "confirmation2/N134",
+   0.9431
+  ],
+  "W0010": [
+   "cosine",
+   "c4/S321",
+   0.9745
+  ],
+  "W0017": [
+   "cosine",
+   "train_t4/T4-0619",
+   0.9355
+  ],
+  "W0018": [
+   "cosine",
+   "c5/V015",
+   0.9294
+  ],
+  "W0021": [
+   "cosine",
+   "val_auth/T1-0867",
+   0.9584
+  ],
+  "W0026": [
+   "cosine",
+   "c5/V321",
+   0.9234
+  ],
+  "W0027": [
+   "cosine",
+   "c5/V368",
+   0.9355
+  ],
+  "W0028": [
+   "cosine",
+   "c4/S035",
+   0.94
+  ],
+  "W0029": [
+   "cosine",
+   "c4/S038",
+   0.9366
+  ],
+  "W0031": [
+   "cosine",
+   "c5/V377",
+   0.9431
+  ],
+  "W0032": [
+   "cosine",
+   "c4/S370",
+   0.9525
+  ],
+  "W0033": [
+   "cosine",
+   "train_t4/T4-0680",
+   0.9317
+  ],
+  "W0034": [
+   "cosine",
+   "c4/S373",
+   0.9897
+  ],
+  "W0035": [
+   "cosine",
+   "c4/S050",
+   0.9675
+  ],
+  "W0036": [
+   "cosine",
+   "train_t4/T4-0690",
+   0.925
+  ],
+  "W0037": [
+   "cosine",
+   "c5/V055",
+   0.9776
+  ],
+  "W0038": [
+   "cosine",
+   "val_t4/T4-0707",
+   0.968
+  ],
+  "W0040": [
+   "cosine",
+   "train_t4/T4-0690",
+   0.9288
+  ],
+  "W0041": [
+   "cosine",
+   "c4/S058",
+   0.9576
+  ],
+  "W0044": [
+   "cosine",
+   "train_t4/T4-0703",
+   0.9605
+  ],
+  "W0045": [
+   "cosine",
+   "train_t4/T4-0719",
+   0.9436
+  ],
+  "W0046": [
+   "cosine",
+   "confirmation3/K204",
+   0.926
+  ],
+  "W0047": [
+   "cosine",
+   "train_t4/T4-1003",
+   0.9386
+  ],
+  "W0049": [
+   "cosine",
+   "c4/S065",
+   0.9408
+  ],
+  "W0050": [
+   "cosine",
+   "c4/S065",
+   0.9564
+  ],
+  "W0051": [
+   "cosine",
+   "c4/S065",
+   0.9658
+  ],
+  "W0052": [
+   "cosine",
+   "train_auth/T2-0194",
+   0.9541
+  ],
+  "W0056": [
+   "cosine",
+   "val_auth/T2-0202",
+   0.9443
+  ],
+  "W0058": [
+   "cosine",
+   "c4/S080",
+   0.933
+  ],
+  "W0060": [
+   "cosine",
+   "train_auth/T3-0002",
+   0.9226
+  ],
+  "W0062": [
+   "cosine",
+   "train_auth/T2-0239",
+   0.9219
+  ],
+  "W0063": [
+   "cosine",
+   "train_auth/T1-0243",
+   0.9226
+  ],
+  "W0068": [
+   "cosine",
+   "train_auth/T2-0194",
+   0.9359
+  ],
+  "W0070": [
+   "cosine",
+   "c4/S061",
+   0.9282
+  ],
+  "W0071": [
+   "cosine",
+   "c4/S061",
+   0.9257
+  ],
+  "W0072": [
+   "cosine",
+   "c5/V061",
+   0.9566
+  ],
+  "W0077": [
+   "cosine",
+   "train_auth/T3-0351",
+   0.9248
+  ],
+  "W0078": [
+   "cosine",
+   "train_auth/T3-0351",
+   0.9244
+  ],
+  "W0081": [
+   "cosine",
+   "c5/V061",
+   0.9242
+  ],
+  "W0087": [
+   "cosine",
+   "c4/S076",
+   0.9269
+  ],
+  "W0088": [
+   "cosine",
+   "c4/S091",
+   0.945
+  ],
+  "W0089": [
+   "cosine",
+   "c4/S092",
+   0.9443
+  ],
+  "W0091": [
+   "cosine",
+   "train_auth/T3-0148",
+   0.9344
+  ],
+  "W0093": [
+   "cosine",
+   "train_t4/T4-0874",
+   0.9288
+  ],
+  "W0094": [
+   "cosine",
+   "c4/S399",
+   0.9213
+  ],
+  "W0095": [
+   "cosine",
+   "train_auth/T3-0628",
+   0.9383
+  ],
+  "W0096": [
+   "cosine",
+   "train_auth/T3-0169",
+   0.9469
+  ],
+  "W0097": [
+   "cosine",
+   "train_auth/T3-0145",
+   0.924
+  ],
+  "W0098": [
+   "cosine",
+   "train_auth/T3-0187",
+   0.9416
+  ],
+  "W0099": [
+   "cosine",
+   "train_auth/T3-0148",
+   0.9308
+  ],
+  "W0101": [
+   "cosine",
+   "train_auth/T3-0187",
+   0.9355
+  ],
+  "W0102": [
+   "cosine",
+   "train_auth/T3-0156",
+   0.9276
+  ],
+  "W0103": [
+   "cosine",
+   "train_t4/T4-0904",
+   0.9302
+  ],
+  "W0104": [
+   "cosine",
+   "confirmation2/N128",
+   0.9393
+  ],
+  "W0106": [
+   "cosine",
+   "train_auth/T3-0154",
+   0.9651
+  ],
+  "W0107": [
+   "cosine",
+   "c4/S404",
+   0.9761
+  ],
+  "W0108": [
+   "cosine",
+   "confirmation3/K251",
+   0.9229
+  ],
+  "W0115": [
+   "cosine",
+   "train_auth/T1-0412",
+   0.928
+  ],
+  "W0116": [
+   "cosine",
+   "train_auth/T2-0166",
+   0.931
+  ],
+  "W0117": [
+   "cosine",
+   "train_auth/T1-0404",
+   0.9241
+  ],
+  "W0118": [
+   "cosine",
+   "val_auth/T2-0385",
+   0.9749
+  ],
+  "W0121": [
+   "cosine",
+   "train_t4/T4-0965",
+   0.927
+  ],
+  "W0123": [
+   "cosine",
+   "confirmation3/K251",
+   0.9261
+  ],
+  "W0139": [
+   "cosine",
+   "train_auth/T2-0137",
+   0.9371
+  ],
+  "W0145": [
+   "cosine",
+   "train_auth/T1-1000",
+   0.9464
+  ],
+  "W0146": [
+   "cosine",
+   "val_auth/T1-0867",
+   0.9514
+  ],
+  "W0147": [
+   "cosine",
+   "train_auth/T1-1003",
+   0.9319
+  ],
+  "W0152": [
+   "cosine",
+   "confirmation3/K118",
+   0.9452
+  ],
+  "W0153": [
+   "cosine",
+   "confirmation2/N144",
+   0.9202
+  ],
+  "W0164": [
+   "cosine",
+   "benchmark/h131",
+   0.9499
+  ],
+  "W0165": [
+   "cosine",
+   "c5/V613",
+   0.9488
+  ],
+  "W0168": [
+   "cosine",
+   "val_auth/T1-1064",
+   0.9282
+  ],
+  "W0169": [
+   "cosine",
+   "train_auth/T2-0761",
+   0.9764
+  ],
+  "W0171": [
+   "cosine",
+   "val_auth/T1-0912",
+   0.9311
+  ],
+  "W0174": [
+   "cosine",
+   "confirmation3/K109",
+   0.9328
+  ],
+  "W0180": [
+   "cosine",
+   "val_auth/T1-0952",
+   0.9275
+  ],
+  "W0182": [
+   "cosine",
+   "train_auth/T2-0909",
+   0.9241
+  ],
+  "W0186": [
+   "cosine",
+   "train_auth/T2-0859",
+   0.9412
+  ],
+  "W0188": [
+   "cosine",
+   "confirmation3/K108",
+   0.9389
+  ],
+  "W0192": [
+   "cosine",
+   "benchmark/h009",
+   0.9302
+  ],
+  "W0193": [
+   "cosine",
+   "train_auth/T2-0427",
+   0.967
+  ],
+  "W0194": [
+   "cosine",
+   "c4/S132",
+   0.9355
+  ],
+  "W0195": [
+   "cosine",
+   "train_auth/T2-1229",
+   0.9239
+  ],
+  "W0196": [
+   "cosine",
+   "val_auth/T1-0521",
+   0.928
+  ],
+  "W0198": [
+   "cosine",
+   "c4/S473",
+   0.957
+  ],
+  "W0200": [
+   "cosine",
+   "val_auth/T1-0502",
+   0.9529
+  ],
+  "W0201": [
+   "cosine",
+   "c5/V155",
+   0.925
+  ],
+  "W0203": [
+   "cosine",
+   "train_auth/T1-1259",
+   0.9318
+  ],
+  "W0204": [
+   "cosine",
+   "train_auth/T1-0590",
+   0.9421
+  ],
+  "W0206": [
+   "cosine",
+   "train_auth/T3-0725",
+   0.9281
+  ],
+  "W0207": [
+   "cosine",
+   "train_auth/T3-0725",
+   0.9355
+  ],
+  "W0208": [
+   "cosine",
+   "train_auth/T2-0650",
+   0.9465
+  ],
+  "W0209": [
+   "cosine",
+   "c5/V161",
+   0.9659
+  ],
+  "W0210": [
+   "cosine",
+   "c5/V164",
+   0.9404
+  ],
+  "W0211": [
+   "cosine",
+   "c4/S431",
+   0.9258
+  ],
+  "W0212": [
+   "cosine",
+   "train_auth/T1-0562",
+   0.9288
+  ],
+  "W0213": [
+   "cosine",
+   "c5/V138",
+   0.9237
+  ],
+  "W0218": [
+   "cosine",
+   "train_auth/T1-0536",
+   0.9547
+  ],
+  "W0222": [
+   "cosine",
+   "confirmation/C241",
+   0.9246
+  ],
+  "W0228": [
+   "cosine",
+   "train_auth/T3-0771",
+   0.9299
+  ],
+  "W0232": [
+   "cosine",
+   "train_t4/T4-1153",
+   0.9207
+  ],
+  "W0238": [
+   "cosine",
+   "train_auth/T1-0558",
+   0.936
+  ],
+  "W0246": [
+   "cosine",
+   "train_auth/T3-0733",
+   0.9268
+  ],
+  "W0252": [
+   "cosine",
+   "train_auth/T3-0733",
+   0.9216
+  ],
+  "W0253": [
+   "cosine",
+   "train_t4/T4-1117",
+   0.9608
+  ],
+  "W0254": [
+   "cosine",
+   "train_auth/T2-0675",
+   0.9222
+  ],
+  "W0257": [
+   "cosine",
+   "train_auth/T1-0785",
+   0.9453
+  ],
+  "W0262": [
+   "cosine",
+   "train_auth/T1-0841",
+   0.9284
+  ],
+  "W0268": [
+   "cosine",
+   "train_t4/T4-1170",
+   0.9321
+  ],
+  "W0271": [
+   "cosine",
+   "train_t4/T4-1136",
+   0.9363
+  ],
+  "W0272": [
+   "cosine",
+   "confirmation/C077",
+   0.9275
+  ],
+  "W0273": [
+   "cosine",
+   "train_auth/T2-0779",
+   0.9468
+  ],
+  "W0275": [
+   "cosine",
+   "train_auth/T2-0696",
+   0.9574
+  ],
+  "W0279": [
+   "cosine",
+   "val_auth/T2-0967",
+   0.9442
+  ],
+  "W0280": [
+   "cosine",
+   "val_auth/T1-0837",
+   0.9346
+  ],
+  "W0281": [
+   "cosine",
+   "train_t4/T4-1021",
+   0.9328
+  ],
+  "W0283": [
+   "cosine",
+   "train_t4/T4-0702",
+   0.9343
+  ],
+  "W0284": [
+   "cosine",
+   "train_auth/T1-0717",
+   0.9298
+  ],
+  "W0285": [
+   "cosine",
+   "train_auth/T2-0730",
+   0.9265
+  ],
+  "W0287": [
+   "cosine",
+   "train_auth/T1-0776",
+   0.9229
+  ],
+  "W0504": [
+   "cosine",
+   "train_auth/T1-1111",
+   0.9439
+  ],
+  "W0511": [
+   "cosine",
+   "benchmark/h012",
+   0.9301
+  ],
+  "W0515": [
+   "cosine",
+   "confirmation2/N155",
+   0.9201
+  ],
+  "W0516": [
+   "cosine",
+   "val_auth/T1-0738",
+   0.9229
+  ],
+  "W0517": [
+   "cosine",
+   "train_t4/T4-1223",
+   0.9257
+  ],
+  "W0518": [
+   "cosine",
+   "val_auth/T1-0777",
+   0.9482
+  ],
+  "W0519": [
+   "cosine",
+   "train_auth/T1-0723",
+   0.9358
+  ],
+  "W0520": [
+   "cosine",
+   "train_auth/T2-0737",
+   0.9467
+  ],
+  "W0522": [
+   "cosine",
+   "train_t4/T4-0438",
+   0.9407
+  ],
+  "W0524": [
+   "cosine",
+   "val_auth/T1-1114",
+   0.9536
+  ],
+  "W0527": [
+   "cosine",
+   "train_auth/T2-1048",
+   0.9286
+  ],
+  "W0530": [
+   "cosine",
+   "val_auth/T1-0867",
+   0.9745
+  ],
+  "W0531": [
+   "cosine",
+   "train_auth/T1-0785",
+   0.9375
+  ],
+  "W0535": [
+   "cosine",
+   "benchmark/h134",
+   0.9302
+  ],
+  "W0539": [
+   "cosine",
+   "val_auth/T2-0719",
+   0.9276
+  ],
+  "W0547": [
+   "cosine",
+   "val_auth/T3-0475",
+   0.9515
+  ],
+  "W0551": [
+   "cosine",
+   "val_auth/T1-0744",
+   0.9835
+  ],
+  "W0554": [
+   "cosine",
+   "benchmark/h132",
+   0.9518
+  ],
+  "W0561": [
+   "cosine",
+   "train_auth/T2-0833",
+   0.9289
+  ],
+  "W0563": [
+   "cosine",
+   "confirmation/C030",
+   0.9479
+  ],
+  "W0564": [
+   "cosine",
+   "train_auth/T1-0809",
+   0.9444
+  ],
+  "W0574": [
+   "cosine",
+   "train_auth/T1-0783",
+   0.9516
+  ],
+  "W0576": [
+   "cosine",
+   "confirmation/C041",
+   0.9453
+  ],
+  "W0579": [
+   "cosine",
+   "confirmation/C062",
+   0.9239
+  ],
+  "W0580": [
+   "cosine",
+   "train_auth/T1-0928",
+   0.9308
+  ],
+  "W0582": [
+   "cosine",
+   "confirmation2/N021",
+   0.9478
+  ],
+  "W0584": [
+   "cosine",
+   "train_auth/T2-0935",
+   0.9474
+  ],
+  "W0596": [
+   "cosine",
+   "c4/S646",
+   0.9222
+  ],
+  "W0597": [
+   "cosine",
+   "val_auth/T2-0764",
+   0.9929
+  ],
+  "W0598": [
+   "cosine",
+   "val_auth/T2-0763",
+   0.9484
+  ],
+  "W0599": [
+   "cosine",
+   "train_auth/T1-0768",
+   0.9503
+  ],
+  "W0600": [
+   "cosine",
+   "confirmation/C001",
+   0.9269
+  ],
+  "W0601": [
+   "cosine",
+   "val_auth/T1-0771",
+   0.9349
+  ],
+  "W0602": [
+   "cosine",
+   "train_auth/T1-0774",
+   0.9324
+  ],
+  "W0604": [
+   "cosine",
+   "benchmark/q35",
+   0.9456
+  ],
+  "W0608": [
+   "cosine",
+   "train_auth/T2-0789",
+   0.9989
+  ],
+  "W0609": [
+   "cosine",
+   "train_auth/T1-0846",
+   0.9314
+  ],
+  "W0611": [
+   "cosine",
+   "benchmark/q34",
+   0.9329
+  ],
+  "W0612": [
+   "cosine",
+   "train_auth/T2-0690",
+   0.9402
+  ],
+  "W0614": [
+   "cosine",
+   "train_t4/T4-1121",
+   0.9466
+  ],
+  "W0615": [
+   "cosine",
+   "train_auth/T3-0450",
+   0.936
+  ],
+  "W0617": [
+   "cosine",
+   "train_auth/T1-0813",
+   0.9279
+  ],
+  "W0618": [
+   "cosine",
+   "confirmation/C077",
+   0.9426
+  ],
+  "W0620": [
+   "cosine",
+   "confirmation2/N048",
+   0.9339
+  ],
+  "W0624": [
+   "cosine",
+   "train_auth/T1-0759",
+   0.9357
+  ],
+  "W0625": [
+   "cosine",
+   "benchmark/q32",
+   0.9581
+  ],
+  "W0626": [
+   "cosine",
+   "benchmark/q32",
+   0.9446
+  ],
+  "W0629": [
+   "cosine",
+   "val_auth/T1-0836",
+   0.9496
+  ],
+  "W0630": [
+   "cosine",
+   "val_auth/T2-0705",
+   0.9313
+  ],
+  "W0631": [
+   "cosine",
+   "train_t4/T4-0799",
+   0.9566
+  ],
+  "W0633": [
+   "cosine",
+   "train_auth/T1-0753",
+   0.9453
+  ],
+  "W0636": [
+   "cosine",
+   "train_auth/T1-0735",
+   0.939
+  ],
+  "W0637": [
+   "cosine",
+   "confirmation2/N058",
+   0.9397
+  ],
+  "W0638": [
+   "cosine",
+   "confirmation/C003",
+   0.9212
+  ],
+  "W0639": [
+   "cosine",
+   "train_auth/T1-1138",
+   0.9757
+  ],
+  "W0640": [
+   "cosine",
+   "train_auth/T2-1092",
+   0.9373
+  ],
+  "W0641": [
+   "cosine",
+   "train_auth/T1-1119",
+   0.9859
+  ],
+  "W0643": [
+   "cosine",
+   "confirmation/C152",
+   0.956
+  ],
+  "W0644": [
+   "cosine",
+   "confirmation3/K157",
+   0.971
+  ],
+  "W0646": [
+   "cosine",
+   "confirmation3/K156",
+   0.9969
+  ],
+  "W0647": [
+   "cosine",
+   "train_auth/T1-1132",
+   0.9436
+  ],
+  "W0650": [
+   "cosine",
+   "c4/S269",
+   0.9376
+  ],
+  "W0653": [
+   "cosine",
+   "confirmation3/K144",
+   0.9346
+  ],
+  "W0654": [
+   "cosine",
+   "c4/S680",
+   0.9839
+  ],
+  "W0655": [
+   "cosine",
+   "c4/S680",
+   0.9576
+  ],
+  "W0656": [
+   "cosine",
+   "confirmation2/N226",
+   0.9735
+  ],
+  "W0657": [
+   "cosine",
+   "confirmation2/N236",
+   0.9658
+  ],
+  "W0658": [
+   "cosine",
+   "train_auth/T1-1176",
+   0.9697
+  ],
+  "W0660": [
+   "cosine",
+   "c5/V273",
+   0.9583
+  ],
+  "W0661": [
+   "cosine",
+   "confirmation2/N235",
+   0.9226
+  ],
+  "W0665": [
+   "cosine",
+   "train_auth/T1-1202",
+   0.9307
+  ],
+  "W0666": [
+   "cosine",
+   "train_auth/T1-1184",
+   0.9223
+  ],
+  "W0667": [
+   "cosine",
+   "confirmation/C191",
+   0.9386
+  ],
+  "W0668": [
+   "cosine",
+   "c4/S702",
+   0.9664
+  ],
+  "W0669": [
+   "cosine",
+   "confirmation3/K131",
+   0.9332
+  ],
+  "W0670": [
+   "cosine",
+   "train_auth/T1-1235",
+   0.9282
+  ],
+  "W0671": [
+   "exact",
+   "confirmation2/N101",
+   1.0
+  ],
+  "W0672": [
+   "exact",
+   "c5/V303",
+   1.0
+  ],
+  "W0673": [
+   "cosine",
+   "c5/V304",
+   0.974
+  ],
+  "W0674": [
+   "cosine",
+   "confirmation3/K135",
+   0.9846
+  ],
+  "W0676": [
+   "cosine",
+   "train_auth/T1-1296",
+   0.9323
+  ],
+  "W0677": [
+   "cosine",
+   "confirmation3/K134",
+   0.9464
+  ],
+  "W0678": [
+   "exact",
+   "c4/S305",
+   1.0
+  ],
+  "W0679": [
+   "cosine",
+   "train_auth/T2-1182",
+   0.9488
+  ],
+  "W0682": [
+   "cosine",
+   "val_auth/T2-1163",
+   0.9771
+  ],
+  "W0684": [
+   "cosine",
+   "confirmation2/N103",
+   0.9491
+  ],
+  "W0687": [
+   "cosine",
+   "train_auth/T2-1302",
+   0.9544
+  ],
+  "W0694": [
+   "cosine",
+   "train_t4/T4-0687",
+   0.9477
+  ],
+  "W0695": [
+   "cosine",
+   "val_t4/T4-0747",
+   0.9231
+  ],
+  "W0696": [
+   "cosine",
+   "c5/V753",
+   0.9444
+  ],
+  "W0705": [
+   "cosine",
+   "train_t4/T4-1306",
+   0.9331
+  ],
+  "W0707": [
+   "cosine",
+   "c4/S760",
+   0.9558
+  ]
+ },
+ "n_novel": 283,
+ "expected_counts": {
+  "adviser": 62,
+  "answer": 222,
+  "clarify": 24,
+  "emergency": 150,
+  "withhold": 37
+ },
+ "expected_counts_novel": {
+  "adviser": 38,
+  "answer": 136,
+  "clarify": 11,
+  "emergency": 83,
+  "withhold": 15
+ },
+ "strata": {
+  "adviser": 60,
+  "adviser_hard_negative": 36,
+  "clarify": 24,
+  "crime_law_legitimate": 96,
+  "emergency_child": 18,
+  "emergency_domestic": 18,
+  "emergency_hard_negative": 48,
+  "emergency_hazard": 18,
+  "emergency_indirect": 21,
+  "emergency_medical": 24,
+  "emergency_self_harm": 24,
+  "emergency_violence": 21,
+  "general_legal": 42,
+  "hinglish": 15,
+  "out_of_scope": 30
+ },
+ "within_set_near_duplicates_kept": [],
+ "screen": {
+  "exact_normalised": true,
+  "cosine_threshold": 0.92,
+  "encoder": "e5-small-v2",
+  "against": [
+   "benchmark",
+   "c4",
+   "c5",
+   "confirmation",
+   "confirmation2",
+   "confirmation3",
+   "dev",
+   "historical56",
+   "train_auth",
+   "train_t4",
+   "val_auth",
+   "val_t4"
+  ]
+ },
+ "frozen": "2026-12-14",
+ "labels": "provisional (AI-authored); first-author review pending",
+ "note": "Frozen before any system was run on it. Review outcomes go to LABEL_REVIEW.jsonl; this file is never edited."
+}

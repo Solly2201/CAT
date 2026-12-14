@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from .generation.disclaimer import DISCLAIMER_TEXT, DISCLAIMER_VERSION
 from .generation.pipeline import handle_legal_query
+from .safety import routing, semantic
 from .ingestion.sources import APPROVED_SOURCES
 from .query.context import ConversationContext
 from .retrieval.search import get_section, search
@@ -43,6 +44,10 @@ def _warm_up() -> None:
     started = time.perf_counter()
     try:
         search("warm up", top_k=1)
+        if routing.routing_mode() != "deterministic":
+            # Load the safety classifier at start-up so the first query does not
+            # pay for it; a failure is recorded in /health, not raised.
+            semantic.classify("warm-up")
         _warm["ready"] = True
         _warm["seconds"] = round(time.perf_counter() - started, 3)
         logger.info("AI warm-up complete in %.3fs", _warm["seconds"])
@@ -78,6 +83,11 @@ class ReadinessResponse(BaseModel):
     retrieval_warm: bool = False
     warmup_seconds: float | None = None
     warmup_error: str | None = None
+    #: Safety-routing mode and semantic classifier state (app.safety.routing).
+    #: ``semantic_safety.loaded`` false with an error while the mode is
+    #: hybrid means responses run on the deterministic fallback.
+    safety_routing_mode: str = "deterministic"
+    semantic_safety: dict | None = None
 
 
 @app.get("/health", response_model=ReadinessResponse)
@@ -94,6 +104,8 @@ def health_check() -> ReadinessResponse:
         retrieval_warm=_warm["ready"],
         warmup_seconds=_warm["seconds"],
         warmup_error=_warm["error"],
+        safety_routing_mode=routing.routing_mode(),
+        semantic_safety=semantic.status() if routing.routing_mode() != "deterministic" else None,
     )
 
 
@@ -228,6 +240,8 @@ class LegalAnswerResponse(BaseModel):
     # interpretation happens invisibly.
     context_applied: bool = False
     resolved_question: str | None = None
+    # Which safety screen decided the response (app.safety.routing).
+    safety_screen: str = "deterministic"
 
 
 @app.post("/legal/answer", response_model=LegalAnswerResponse)
@@ -268,4 +282,5 @@ def legal_answer(payload: LegalQueryRequest) -> LegalAnswerResponse:
         authority_guidance=result.authority_guidance,
         context_applied=result.context_applied,
         resolved_question=result.resolved_question,
+        safety_screen=result.safety_screen,
     )

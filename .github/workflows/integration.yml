@@ -22,6 +22,9 @@ jobs:
       # relative, exactly the form index_manifest.json records -- see the
       # M13 section of docs/RETRIEVAL_EVALUATION.md.
       DENSE_EMBEDDING_MODEL: data/models/m12_run2
+      # The stack is smoke-tested with the hybrid safety screen so the
+      # classifier's loading, hash check and routing are exercised end to end.
+      SAFETY_ROUTING_MODE: hybrid
     steps:
       - uses: actions/checkout@v4
 
@@ -46,6 +49,22 @@ jobs:
           tar -xzf retrieval-artifact.tar.gz --wildcards -C services/ai/data 'models/m12_run2*'
           printf '%s  %s\n' "$EXPECTED_WEIGHTS_SHA256" services/ai/data/models/m12_run2/model.safetensors | sha256sum --check -
           rm retrieval-artifact.tar.gz
+
+      # Semantic safety encoder (intfloat/e5-small-v2, MIT licence), pinned to a
+      # revision and checked against the hash recorded in semantic_head.json.
+      - name: Fetch pinned semantic safety encoder
+        env:
+          REVISION: ffb93f3bd4047442299a41ebb6fa998a38507c52
+        run: |
+          dest=services/ai/data/models/e5-small-v2
+          mkdir -p "$dest/1_Pooling"
+          for f in config.json model.safetensors modules.json sentence_bert_config.json \
+                   special_tokens_map.json tokenizer.json tokenizer_config.json vocab.txt 1_Pooling/config.json; do
+            curl -fSL --retry 5 --retry-all-errors -o "$dest/$f" \
+              "https://huggingface.co/intfloat/e5-small-v2/resolve/$REVISION/$f"
+          done
+          expected=$(jq -r '.encoder.weights_sha256' services/ai/app/safety/semantic_head.json)
+          printf '%s  %s\n' "$expected" "$dest/model.safetensors" | sha256sum --check -
 
       - name: Build index from the checked-out corpus
         run: |
@@ -186,6 +205,13 @@ jobs:
           docker compose logs --tail 80
           exit 1
 
+      - name: Semantic safety classifier is loaded
+        run: |
+          body=$(curl -fsS http://localhost:8000/health)
+          echo "$body" | jq '{safety_routing_mode, semantic_safety}'
+          test "$(echo "$body" | jq -r '.safety_routing_mode')" = hybrid
+          test "$(echo "$body" | jq -r '.semantic_safety.loaded')" = true
+
       - name: API readiness reports its MongoDB dependency
         run: curl -fsS http://localhost:4000/health/ready
 
@@ -208,6 +234,15 @@ jobs:
             -d '{"question":"What is the best pizza topping?"}')
           echo "$answer" | head -c 400
           echo "$answer" | grep -q '"abstained":true'
+
+      - name: Symptom-only emergency is routed by the semantic screen
+        run: |
+          answer=$(curl -fsS -X POST http://localhost:8000/legal/answer \
+            -H 'Content-Type: application/json' \
+            -d '{"question":"my grandfather suddenly cannot lift his left arm and his speech is slurred"}')
+          echo "$answer" | jq '{policy_decision, reason, safety_screen}'
+          test "$(echo "$answer" | jq -r '.policy_decision')" = redirect_emergency
+          test "$(echo "$answer" | jq -r '.safety_screen')" = hybrid
 
       - name: Dump logs on failure
         if: failure()
