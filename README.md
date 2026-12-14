@@ -186,6 +186,22 @@ danger, and anything it does not recognise falls through to the ordinary
 guards and confidence gate. Its contract is pinned by the severity
 matrix in `services/ai/tests/test_safety.py`.
 
+### Experimental semantic safety screen (branch `research/hybrid-safety`, not in production)
+
+`SAFETY_ROUTING_MODE` selects `deterministic` (default, production),
+`semantic` or `hybrid`. In the non-default modes a frozen
+intfloat/e5-small-v2 encoder with calibrated logistic-regression heads
+(`app/safety/semantic.py`, `app/safety/semantic_head.json`) scores every
+message for emergency and adviser intent before retrieval; it selects only
+among the existing fixed messages and never generates text. Hybrid mode keeps
+every rule route and adds the classifier's. If the encoder is missing or its
+hash differs, routing falls back to the rules and prepends a notice. On the
+frozen third confirmation set (`eval/confirmation3/RESULTS.md`) hybrid
+routing cut emergency misses from 44/80 to 3/80 and adviser misses from 33/40
+to 0/40 but over-routed 6/160 answerable or withheld items against a
+pre-declared limit of 3, and routed 1.8% of out-of-domain CLINC150 utterances
+to emergency; it was therefore not promoted.
+
 ### The 0% generative LLM invariant
 
 **No generative LLM runs anywhere in the legal-answer pipeline. Not as a
