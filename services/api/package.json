@@ -10,7 +10,8 @@
     "lint": "npx --no-install tsc --noEmit",
     "test": "npx --no-install vitest run",
     "seed": "npx --no-install tsx src/scripts/seed.ts",
-    "test:integration": "npx --no-install vitest run --config vitest.integration.config.ts"
+    "test:integration": "npx --no-install vitest run --config vitest.integration.config.ts",
+    "storage:sweep": "npx --no-install tsx src/scripts/storage-sweep.ts"
   },
   "dependencies": {
     "@cap/contracts": "*",
@@ -43,5 +44,8 @@
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

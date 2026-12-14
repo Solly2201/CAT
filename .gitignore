@@ -42,3 +42,6 @@ services/ai/checkpoints/
 # whenever the workspaces are typechecked or built. Regenerated on
 # demand and machine-specific, so it is never committed.
 *.tsbuildinfo
+
+# Local backups written by ops/backup.sh (contain personal data)
+backups/

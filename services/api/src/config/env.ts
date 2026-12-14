@@ -11,7 +11,12 @@ const envSchema = z
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
     PORT: z.coerce.number().int().positive().default(4000),
     MONGODB_URI: z.string().min(1).default("mongodb://localhost:27017/cap"),
-    REDIS_URL: z.string().url().default("redis://localhost:6379"),
+    // Number of reverse-proxy hops in front of the API (0 = none). Express
+    // then derives the client address from X-Forwarded-For, so per-IP rate
+    // limits count citizens rather than the proxy. Leave 0 when the API is
+    // reached directly: trusting a header nobody strips lets a caller pick
+    // their own rate-limit key.
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
     JWT_SECRET: z.string().min(32).default(DEV_JWT_SECRET),
     WEB_ORIGIN: z.string().url().default("http://localhost:5173"),
     LOCAL_STORAGE_ROOT: z.string().default("../../data/uploads"),

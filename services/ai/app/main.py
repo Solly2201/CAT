@@ -92,8 +92,15 @@ class ReadinessResponse(BaseModel):
 
 @app.get("/health", response_model=ReadinessResponse)
 def health_check() -> ReadinessResponse:
+    mode = routing.routing_mode()
+    safety = semantic.status() if mode != "deterministic" else None
+    # "degraded": serving, but on a fallback a citizen would notice -- retrieval
+    # not resident, or a learned safety mode running on the deterministic rules
+    # because the encoder is missing, mismatched or failed to load. Still HTTP
+    # 200: this is a liveness endpoint and a restart would not fix either cause.
+    degraded = not _warm["ready"] or (safety is not None and not safety["loaded"])
     return ReadinessResponse(
-        status="ok",
+        status="degraded" if degraded else "ok",
         service="cap-ai",
         enabled_capabilities=[
             "service-boundary",
@@ -104,8 +111,8 @@ def health_check() -> ReadinessResponse:
         retrieval_warm=_warm["ready"],
         warmup_seconds=_warm["seconds"],
         warmup_error=_warm["error"],
-        safety_routing_mode=routing.routing_mode(),
-        semantic_safety=semantic.status() if routing.routing_mode() != "deterministic" else None,
+        safety_routing_mode=mode,
+        semantic_safety=safety,
     )
 
 

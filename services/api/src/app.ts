@@ -18,9 +18,24 @@ import { petitionRouter } from "./routes/petitions.js";
 // Mongoose connection states: 1 is connected, 2 is connecting.
 const mongoIsReady = () => mongoose.connection.readyState === 1;
 
+// "up" when the AI service answers /health and reports no degraded state,
+// "degraded" when it answers but runs on a fallback, "down" otherwise.
+// Bounded at 2 s so a hung dependency cannot stall the probe itself.
+const probeAiService = async (): Promise<"up" | "degraded" | "down"> => {
+  try {
+    const result = await fetch(`${env.AI_SERVICE_URL}/health`, { signal: AbortSignal.timeout(2000) });
+    if (!result.ok) return "down";
+    const body = (await result.json().catch(() => ({}))) as { status?: string };
+    return body.status === "ok" ? "up" : "degraded";
+  } catch {
+    return "down";
+  }
+};
+
 export const createApp = () => {
   const app = express();
   app.disable("x-powered-by");
+  if (env.TRUST_PROXY_HOPS > 0) app.set("trust proxy", env.TRUST_PROXY_HOPS);
   app.use(helmet());
   app.use(cors({ origin: env.WEB_ORIGIN, credentials: false }));
   app.use(express.json({ limit: "1mb" }));
@@ -66,12 +81,17 @@ export const createApp = () => {
   app.get("/health", (_request, response) => response.json({ status: "ok", service: "cap-api" }));
 
   // Readiness: whether this instance can actually serve traffic.
-  app.get("/health/ready", (_request, response) => {
+  // MongoDB gates readiness: without it no account, report or petition
+  // request can succeed. The AI service is reported but does not gate it,
+  // because civic and petition traffic is unaffected by an AI outage and
+  // failing readiness would take those down too (a dependency cascade).
+  app.get("/health/ready", async (_request, response) => {
     const ready = mongoIsReady();
+    const ai = await probeAiService();
     return response.status(ready ? 200 : 503).json({
-      status: ready ? "ready" : "degraded",
+      status: ready ? (ai === "up" ? "ready" : "degraded") : "unavailable",
       service: "cap-api",
-      dependencies: { mongodb: ready ? "up" : "down" }
+      dependencies: { mongodb: ready ? "up" : "down", ai }
     });
   });
 

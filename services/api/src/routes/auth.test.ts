@@ -11,7 +11,8 @@ vi.mock("../models/user.js", () => ({
     exists: vi.fn(),
     create: vi.fn(),
     findOne: vi.fn(),
-    findById: vi.fn()
+    findById: vi.fn(),
+    updateOne: vi.fn()
   }
 }));
 
@@ -20,6 +21,7 @@ const userModel = User as unknown as {
   create: ReturnType<typeof vi.fn>;
   findOne: ReturnType<typeof vi.fn>;
   findById: ReturnType<typeof vi.fn>;
+  updateOne: ReturnType<typeof vi.fn>;
 };
 
 // Mongoose queries are thenable AND chainable -- the routes use both
@@ -369,5 +371,41 @@ describe("login refresh token issuance", () => {
     // The refresh token carries no role: the stored role is re-read at
     // refresh time instead of being trusted for seven days.
     expect(decoded.role).toBeUndefined();
+  });
+});
+
+describe("POST /api/auth/logout-all", () => {
+  const userId = "64b7f9c2e1a2b3c4d5e6f7c1";
+
+  it("revokes every session by bumping the token version it was issued under", async () => {
+    userModel.updateOne.mockResolvedValue({ matchedCount: 1, modifiedCount: 1 });
+    const token = signAccessToken({ sub: userId, role: "CITIZEN", ver: 3 });
+
+    const response = await request(createApp())
+      .post("/api/auth/logout-all")
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(response.status).toBe(204);
+    expect(userModel.updateOne).toHaveBeenCalledWith(
+      { _id: userId, tokenVersion: 3 },
+      { $inc: { tokenVersion: 1 } }
+    );
+  });
+
+  it("rejects a token from an already-revoked session", async () => {
+    userModel.updateOne.mockResolvedValue({ matchedCount: 0, modifiedCount: 0 });
+    const token = signAccessToken({ sub: userId, role: "CITIZEN", ver: 0 });
+
+    const response = await request(createApp())
+      .post("/api/auth/logout-all")
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(response.status).toBe(401);
+  });
+
+  it("requires authentication", async () => {
+    const response = await request(createApp()).post("/api/auth/logout-all");
+    expect(response.status).toBe(401);
+    expect(userModel.updateOne).not.toHaveBeenCalled();
   });
 });

@@ -63,6 +63,10 @@ _lock = threading.Lock()
 _executor = None
 _state: dict = {"loaded": False, "error": None, "head": None, "encoder": None}
 _cache = ScoreCache()
+#: Process-lifetime operational counters, reported by /health. Counts only,
+#: never text. A rising ``timeouts`` or ``failures`` count means requests are
+#: being routed by the deterministic fallback.
+_counters = {"inferences": 0, "timeouts": 0, "failures": 0}
 
 
 @dataclass(frozen=True)
@@ -162,6 +166,7 @@ def status() -> dict:
         "version": head["version"] if head else None,
         "backend": _state.get("backend") if head else None,
         "cache": _cache.stats(),
+        "counters": dict(_counters),
     }
 
 
@@ -219,10 +224,13 @@ def classify_many(texts: list[str]) -> list[SemanticScores] | None:
         # A request still waiting for a worker is withdrawn, so a burst under a
         # stalled encoder cannot build an unbounded backlog behind it.
         future.cancel()
+        _counters["timeouts"] += 1
         logger.error("semantic safety inference exceeded %.0f ms", _timeout_s() * 1000)
         return None
     if got is None:
+        _counters["failures"] += 1
         return None
+    _counters["inferences"] += 1
     for i, sc in zip(todo, got):
         out[i] = sc
         _cache.put(keys[i], sc)

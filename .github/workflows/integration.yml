@@ -166,12 +166,13 @@ jobs:
                 if [ -n "$warm_err" ]; then
                   ai_kind=app-error
                   ai="warmup_error: $warm_err"
-                elif [ "$status" != "ok" ]; then
-                  ai_kind=app-error
-                  ai="status: $status"
                 elif [ "$warm" != "true" ]; then
                   ai_kind=not-warm
                   ai="retrieval_warm: $warm"
+                elif [ "$status" != "ok" ]; then
+                  # Warm but degraded: the safety encoder did not load.
+                  ai_kind=app-error
+                  ai="status: $status"
                 else
                   ai_kind=healthy
                   ai="warmed in $(jq -r '.warmup_seconds' "$body")s"

@@ -7,23 +7,13 @@ services:
     volumes:
       - mongo_data:/data/db
     healthcheck:
-      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
       interval: 10s
       timeout: 5s
       retries: 5
-
-  redis:
-    build:
-      context: ./infra/redis
-    ports:
-      - "127.0.0.1:6379:6379"
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
 
   api:
     build:
@@ -33,7 +23,8 @@ services:
       NODE_ENV: ${NODE_ENV:-development}
       PORT: 4000
       MONGODB_URI: ${MONGODB_URI:-mongodb://mongo:27017/cap}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      # Set to the number of reverse proxies in front of the API (see .env.example).
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-0}
       # Overridable so a non-local deployment supplies its own secret;
       # the API refuses to boot in production with the placeholder.
       JWT_SECRET: ${JWT_SECRET:-local-development-secret-change-before-production}
@@ -53,8 +44,12 @@ services:
     depends_on:
       mongo:
         condition: service_healthy
-      redis:
-        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 512m
+    cpus: 2
 
   ai:
     security_opt:
@@ -90,6 +85,10 @@ services:
       - ai_model_cache:/cache/huggingface
     ports:
       - "127.0.0.1:8000:8000"
+    # Measured resident size with both encoders loaded is about 0.6-0.9 GB
+    # (PyTorch backend); the limit leaves headroom for the inference workers.
+    mem_limit: 2g
+    cpus: 4
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/health').read()"]
       interval: 15s
@@ -105,9 +104,11 @@ services:
       - "127.0.0.1:5173:80"
     depends_on:
       - api
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
 
 volumes:
   mongo_data:
-  redis_data:
   uploads_data:
   ai_model_cache:

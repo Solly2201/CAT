@@ -1,4 +1,5 @@
 import { Router } from "express";
+import rateLimit from "express-rate-limit";
 import bcrypt from "bcrypt";
 import {
   loginSchema,
@@ -18,6 +19,19 @@ import { env } from "../config/env.js";
 
 export const authRouter = Router();
 
+// Password guessing and verification-token guessing are the abuse paths
+// here, so credential endpoints get a budget far below the global 100 per
+// 15 minutes. Successful sign-ins do not count against it, so a citizen
+// who mistypes once is not locked out by their later successes.
+const credentialRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  skipSuccessfulRequests: true,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { message: "Too many attempts. Please wait a few minutes and try again." }
+});
+
 const VERIFICATION_SENT_MESSAGE =
   "Account created. Confirm your email address to finish activating the account.";
 
@@ -27,7 +41,7 @@ const VERIFICATION_SENT_MESSAGE =
 // keeps the token-in-response flow either way.
 const productionCannotDeliverMail = () => env.NODE_ENV === "production" && !isMailConfigured();
 
-authRouter.post("/register", async (request, response, next) => {
+authRouter.post("/register", credentialRateLimiter, async (request, response, next) => {
   try {
     if (productionCannotDeliverMail()) {
       return response
@@ -70,7 +84,7 @@ authRouter.post("/register", async (request, response, next) => {
 // user in: verification proves control of the address, login still needs
 // the password. Lookup is by token hash only, and an expired challenge is
 // rejected without distinguishing itself from an unknown one.
-authRouter.post("/verify-email", async (request, response, next) => {
+authRouter.post("/verify-email", credentialRateLimiter, async (request, response, next) => {
   try {
     const input = verifyEmailSchema.parse(request.body);
     const user = await User.findOne({
@@ -99,7 +113,7 @@ authRouter.post("/verify-email", async (request, response, next) => {
 // Re-issues a verification challenge. Always answers 200 with the same
 // message whether or not the address exists, so it cannot be used to
 // enumerate accounts.
-authRouter.post("/resend-verification", async (request, response, next) => {
+authRouter.post("/resend-verification", credentialRateLimiter, async (request, response, next) => {
   try {
     const input = resendVerificationSchema.parse(request.body);
     const genericMessage =
@@ -120,7 +134,7 @@ authRouter.post("/resend-verification", async (request, response, next) => {
   }
 });
 
-authRouter.post("/login", async (request, response, next) => {
+authRouter.post("/login", credentialRateLimiter, async (request, response, next) => {
   try {
     const input = loginSchema.parse(request.body);
     const user = await User.findOne({ email: input.email.toLowerCase() }).select("+passwordHash");
@@ -185,6 +199,29 @@ authRouter.get("/me", requireAuth, async (request, response, next) => {
     const user = await User.findById(request.auth?.userId);
     if (!user) return response.status(404).json({ message: "User not found." });
     return response.json({ user: toPublicUser(user) });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+/**
+ * Signs the caller out of every session. Incrementing tokenVersion makes
+ * every refresh token already issued fail at /auth/refresh, and every
+ * access token fail on privileged routes, which re-read the version.
+ * A citizen access token used on a stateless route lapses at its 15-minute
+ * expiry. Conditional on the version the token carries, so a token that
+ * was itself already revoked cannot bump the counter again.
+ */
+authRouter.post("/logout-all", requireAuth, async (request, response, next) => {
+  try {
+    const result = await User.updateOne(
+      { _id: request.auth!.userId, tokenVersion: request.auth!.tokenVersion },
+      { $inc: { tokenVersion: 1 } }
+    );
+    if (result.matchedCount === 0) {
+      return response.status(401).json({ message: "Your session is invalid or has expired." });
+    }
+    return response.status(204).end();
   } catch (error) {
     return next(error);
   }

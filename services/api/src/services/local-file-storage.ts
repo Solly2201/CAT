@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import { env } from "../config/env.js";
@@ -43,5 +43,20 @@ export class LocalFileStorage {
   /** Reads a previously stored file. Throws if the name resolves outside the root. */
   async read(scope: StorageScope, storedName: string): Promise<Buffer> {
     return readFile(this.safePath(scope, storedName));
+  }
+
+  /** Deletes a stored file; a file that is already gone is not an error. */
+  async remove(scope: StorageScope, storedName: string): Promise<void> {
+    await rm(this.safePath(scope, storedName), { force: true });
+  }
+
+  /** Stored names in one scope, for the orphan sweep (scripts/storage-sweep.ts). */
+  async list(scope: StorageScope): Promise<string[]> {
+    try {
+      return await readdir(join(this.root, scope));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw error;
+    }
   }
 }

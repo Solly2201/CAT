@@ -6,7 +6,12 @@ import { signAccessToken } from "../lib/jwt.js";
 
 // vi.mock is hoisted above const declarations, so the storage spies have
 // to be created inside vi.hoisted to exist by the time the factory runs.
-const { saveMock, readMock } = vi.hoisted(() => ({ saveMock: vi.fn(), readMock: vi.fn() }));
+const { saveMock, readMock, removeMock, userFindById } = vi.hoisted(() => ({
+  saveMock: vi.fn(),
+  readMock: vi.fn(),
+  removeMock: vi.fn(),
+  userFindById: vi.fn()
+}));
 
 vi.mock("../models/civic-report.js", () => ({
   CivicReport: {
@@ -22,8 +27,16 @@ vi.mock("../services/local-file-storage.js", () => ({
   LocalFileStorage: class {
     save = saveMock;
     read = readMock;
+    remove = removeMock;
   }
 }));
+
+// A reviewer reading someone else's report has their role re-read from the
+// database (stale-claim protection), so the user lookup is stubbed.
+vi.mock("../models/user.js", () => ({
+  User: { findById: userFindById, find: vi.fn(() => ({ select: async () => [] })) }
+}));
+const storedUser = (role: string, tokenVersion = 0) => ({ select: async () => ({ role, tokenVersion }) });
 
 const reportModel = CivicReport as unknown as {
   create: ReturnType<typeof vi.fn>;
@@ -121,6 +134,8 @@ beforeEach(() => {
   reportModel.find.mockReturnValue(listQuery([]));
   reportModel.countDocuments.mockResolvedValue(0);
   saveMock.mockResolvedValue({ scope: "originals", storedName: "generated-name.png" });
+  removeMock.mockResolvedValue(undefined);
+  userFindById.mockReturnValue(storedUser("AUTHORITY"));
 });
 
 describe("POST /api/civic/reports", () => {
@@ -438,6 +453,39 @@ describe("GET /api/civic/reports/:id", () => {
       .set("Authorization", `Bearer ${authorityToken}`);
 
     expect(response.status).toBe(200);
+  });
+
+  it("refuses a reviewer token whose account has since been demoted", async () => {
+    reportModel.findById.mockResolvedValue(fakeReport());
+    userFindById.mockReturnValue(storedUser("CITIZEN"));
+
+    const response = await request(createApp())
+      .get(`/api/civic/reports/${REPORT_ID}`)
+      .set("Authorization", `Bearer ${authorityToken}`);
+
+    expect(response.status).toBe(404);
+  });
+
+  it("refuses a reviewer token that has been revoked", async () => {
+    reportModel.findById.mockResolvedValue(fakeReport());
+    userFindById.mockReturnValue(storedUser("AUTHORITY", 1));
+
+    const response = await request(createApp())
+      .get(`/api/civic/reports/${REPORT_ID}`)
+      .set("Authorization", `Bearer ${authorityToken}`);
+
+    expect(response.status).toBe(404);
+  });
+
+  it("does not re-read the role for the report's own citizen", async () => {
+    reportModel.findById.mockResolvedValue(fakeReport());
+
+    const response = await request(createApp())
+      .get(`/api/civic/reports/${REPORT_ID}`)
+      .set("Authorization", `Bearer ${citizenToken}`);
+
+    expect(response.status).toBe(200);
+    expect(userFindById).not.toHaveBeenCalled();
   });
 
   it("returns 404 for a malformed id without querying the database", async () => {

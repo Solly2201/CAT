@@ -3,7 +3,7 @@
 CAP must never claim to have taken a real-world action it hasn't
 actually performed -- no fake "I contacted the police", no fake "I
 filed your complaint". This is a standing product-integrity rule for
-the whole project (see CLAUDE_CODE_HANDOFF.md), not specific to any one
+the whole project, not specific to any one
 module.
 
 The legal-answer pipeline (app.generation.pipeline) never generates

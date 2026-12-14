@@ -1,5 +1,5 @@
 import request from "supertest";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createApp } from "./app.js";
 
 describe("GET /health", () => {
@@ -18,12 +18,24 @@ describe("GET /health", () => {
 });
 
 describe("GET /health/ready", () => {
-  it("reports degraded readiness when MongoDB is not connected", async () => {
+  it("reports unavailable when MongoDB is not connected", async () => {
     const response = await request(createApp()).get("/health/ready");
 
     expect(response.status).toBe(503);
-    expect(response.body.status).toBe("degraded");
+    expect(response.body.status).toBe("unavailable");
     expect(response.body.dependencies.mongodb).toBe("down");
+  });
+
+  it("reports the AI service without letting it gate readiness", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("connect ECONNREFUSED"));
+    try {
+      const response = await request(createApp()).get("/health/ready");
+      expect(response.body.dependencies.ai).toBe("down");
+      // Readiness still follows MongoDB alone (down here, hence 503).
+      expect(response.status).toBe(503);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });
 

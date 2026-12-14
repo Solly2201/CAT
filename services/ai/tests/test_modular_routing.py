@@ -103,7 +103,8 @@ def test_score_cache_is_bounded_keyed_and_expires():
     e = ScoreCache(maxsize=4, ttl_s=0.0)
     e.put(k1, 1)
     import time
-    time.sleep(0.01)
+    # Longer than one tick of the coarsest monotonic clock (15.6 ms on Windows).
+    time.sleep(0.05)
     assert e.get(k1) is None
     assert ScoreCache(maxsize=0).get(k1) is None
 
@@ -163,3 +164,45 @@ def test_unconfirmed_rule_refusal_is_not_answered_with_excerpts(released):
     assert answer.safety_screen == "modular"
     assert answer.excerpts == []
     assert answer.policy_decision != "answered"
+
+
+# --- operational reporting (engineering hardening) ---------------------------------------------------
+
+def test_health_reports_degraded_when_the_safety_encoder_is_unavailable(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import main
+
+    monkeypatch.setenv("SAFETY_ROUTING_MODE", "modular")
+    monkeypatch.setitem(main._warm, "ready", True)
+    monkeypatch.setattr(semantic, "status", lambda: {"loaded": False, "error": "missing", "counters": {}})
+    body = TestClient(main.app).get("/health").json()
+    assert body["status"] == "degraded"
+    assert body["semantic_safety"]["loaded"] is False
+
+
+def test_health_is_ok_when_warm_and_loaded(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import main
+
+    monkeypatch.setenv("SAFETY_ROUTING_MODE", "modular")
+    monkeypatch.setitem(main._warm, "ready", True)
+    monkeypatch.setattr(semantic, "status", lambda: {"loaded": True, "error": None, "counters": {}})
+    assert TestClient(main.app).get("/health").json()["status"] == "ok"
+
+
+def test_inference_timeouts_are_counted_and_fall_back(monkeypatch):
+    """A slow encoder trips the time budget: None (rule fallback) and one counted timeout."""
+    import time as _time
+
+    monkeypatch.setattr(semantic, "_load", lambda: None)
+    monkeypatch.setitem(semantic._state, "loaded", True)
+    monkeypatch.setitem(semantic._state, "head", {"version": "t", "thresholds": {}})
+    monkeypatch.setitem(semantic._state, "model_id", "test-slow-encoder")
+    monkeypatch.setattr(semantic, "_infer", lambda texts: _time.sleep(0.3) or None)
+    monkeypatch.setenv(semantic.TIMEOUT_ENV, "20")
+    before = dict(semantic._counters)
+    assert semantic.classify_many(["timeout probe 7f3c"]) is None
+    assert semantic._counters["timeouts"] == before["timeouts"] + 1
+    assert semantic._counters["inferences"] == before["inferences"]

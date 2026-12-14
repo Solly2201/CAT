@@ -1,0 +1,38 @@
+# Production overrides for a single-host deployment:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+#
+# Differences from the development defaults:
+#   * MongoDB and the AI service publish no host ports. Only the API and the
+#     web server are reachable, and only through the host's reverse proxy.
+#   * NODE_ENV=production, so the API refuses the placeholder JWT secret and a
+#     wildcard CORS origin, and self-registration needs SMTP_URL.
+#   * Required values have no fallback: compose stops with an error if they
+#     are unset, instead of starting with a development default.
+#   * MongoDB requires authentication.
+#
+# TLS terminates at the reverse proxy (not part of this file). Set
+# TRUST_PROXY_HOPS to the number of proxies in front of the API.
+services:
+  mongo:
+    ports: !reset []
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:?set MONGO_ROOT_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD}
+    restart: unless-stopped
+
+  ai:
+    ports: !reset []
+    restart: unless-stopped
+
+  api:
+    environment:
+      NODE_ENV: production
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      WEB_ORIGIN: ${WEB_ORIGIN:?set WEB_ORIGIN}
+      MONGODB_URI: ${MONGODB_URI:?set MONGODB_URI, e.g. mongodb://user:pass@mongo:27017/cap?authSource=admin}
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+    restart: unless-stopped
+
+  web:
+    restart: unless-stopped

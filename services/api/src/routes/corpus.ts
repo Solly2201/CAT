@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type Request, type Response } from "express";
 import { env } from "../config/env.js";
 
 // Read-only proxy to the AI service's /corpus/* endpoints, so the browser
@@ -7,8 +7,20 @@ import { env } from "../config/env.js";
 // cited result straight through; nothing here calls an LLM.
 export const corpusRouter = Router();
 
+const respondUnavailable = (request: Request, response: Response, error: unknown) => {
+  const timedOut = error instanceof Error && error.name === "TimeoutError";
+  request.log.error({ err: error, timedOut }, "AI service unavailable for a corpus request");
+  response.status(timedOut ? 504 : 503).json({
+    message: timedOut ? "The corpus service took too long to respond." : "AI service is unreachable."
+  });
+};
+
 async function proxyGet(path: string): Promise<{ status: number; body: unknown }> {
-  const response = await fetch(`${env.AI_SERVICE_URL}${path}`);
+  // Bounded like the legal proxy: node's fetch has no default timeout, so a
+  // hung AI service would otherwise hold the request open indefinitely.
+  const response = await fetch(`${env.AI_SERVICE_URL}${path}`, {
+    signal: AbortSignal.timeout(env.AI_SERVICE_TIMEOUT_MS)
+  });
   const body = await response.json().catch(() => ({ message: "AI service returned a non-JSON response." }));
   return { status: response.status, body };
 }
@@ -18,8 +30,7 @@ corpusRouter.get("/sources", async (request, response) => {
     const { status, body } = await proxyGet("/corpus/sources");
     response.status(status).json(body);
   } catch (error) {
-    request.log.error({ err: error }, "AI service unreachable for a corpus request");
-    response.status(503).json({ message: "AI service is unreachable." });
+    respondUnavailable(request, response, error);
   }
 });
 
@@ -33,8 +44,7 @@ corpusRouter.get("/search", async (request, response) => {
     const { status, body } = await proxyGet(`/corpus/search?${params.toString()}`);
     response.status(status).json(body);
   } catch (error) {
-    request.log.error({ err: error }, "AI service unreachable for a corpus request");
-    response.status(503).json({ message: "AI service is unreachable." });
+    respondUnavailable(request, response, error);
   }
 });
 
@@ -46,7 +56,6 @@ corpusRouter.get("/sections/:sourceId/:unitNumber", async (request, response) =>
     );
     response.status(status).json(body);
   } catch (error) {
-    request.log.error({ err: error }, "AI service unreachable for a corpus request");
-    response.status(503).json({ message: "AI service is unreachable." });
+    respondUnavailable(request, response, error);
   }
 });

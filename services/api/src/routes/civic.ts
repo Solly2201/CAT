@@ -14,6 +14,7 @@ import {
   type CivicMediaMimeType
 } from "@cap/contracts";
 import { CivicReport, type CivicReportDocument } from "../models/civic-report.js";
+import { User } from "../models/user.js";
 import { requireAuth, requireFreshRole, requireRole } from "../middleware/auth.js";
 import { LocalFileStorage } from "../services/local-file-storage.js";
 import { stripImageMetadata } from "../lib/image-sanitize.js";
@@ -84,6 +85,19 @@ const isReviewer = (request: Request): boolean =>
 // Staff viewers see actor identities on history; resolve them to display
 // names in one batched read across however many reports are being
 // serialised. Citizens never receive actorId, so no lookup happens.
+// A token's role claim can be up to 15 minutes stale. Reading someone
+// else's report is a privileged act, so before granting it the claim is
+// confirmed against the stored role and token version (one indexed read,
+// paid only by non-owners who claim a reviewer role). The confirmed role
+// replaces the claim for everything downstream.
+const confirmedReviewer = async (request: Request): Promise<boolean> => {
+  if (!isReviewer(request)) return false;
+  const user = await User.findById(request.auth!.userId).select("role tokenVersion");
+  if (!user || (user.tokenVersion ?? 0) !== request.auth!.tokenVersion) return false;
+  request.auth!.role = user.role;
+  return isReviewer(request);
+};
+
 const historyActorNames = async (
   request: Request,
   reports: { history?: { actorId: unknown }[] }[]
@@ -196,9 +210,17 @@ civicRouter.post(
 
         return response.status(201).json({ report: toPublicCivicReport(report, viewerFrom(request)) });
       } catch (error) {
+        // The image was written before the insert, so a failed insert would
+        // otherwise leave an unreferenced file holding a citizen's photo.
+        await Promise.all(
+          media.map((entry) =>
+            storage.remove(entry.scope, entry.storedName).catch((cleanupError: unknown) => {
+              request.log.error({ err: cleanupError }, "Could not remove the image of a failed report");
+            })
+          )
+        );
         // Two racing identical submissions: the unique fingerprint index
-        // rejected the loser. (The stored image from this losing request
-        // becomes unreferenced — same as any failed create today.)
+        // rejected the loser, whose image was removed above.
         if (isDuplicateKeyError(error)) {
           const winner = await CivicReport.findOne({ fingerprint });
           return response.status(409).json({
@@ -294,7 +316,9 @@ civicRouter.get("/reports/:id", requireAuth, async (request, response, next) => 
     if (!report) return response.status(404).json({ message: "Report not found." });
 
     const isOwner = String(report.reporterId) === request.auth!.userId;
-    if (!isOwner && !isReviewer(request)) return response.status(404).json({ message: "Report not found." });
+    if (!isOwner && !(await confirmedReviewer(request))) {
+      return response.status(404).json({ message: "Report not found." });
+    }
 
     const actorNames = await historyActorNames(request, [report]);
     return response.json({ report: toPublicCivicReport(report, viewerFrom(request), new Date(), actorNames) });
@@ -390,7 +414,9 @@ civicRouter.get("/reports/:id/media/:mediaId", requireAuth, async (request, resp
     if (!report) return response.status(404).json({ message: "Media not found." });
 
     const isOwner = String(report.reporterId) === request.auth!.userId;
-    if (!isOwner && !isReviewer(request)) return response.status(404).json({ message: "Media not found." });
+    if (!isOwner && !(await confirmedReviewer(request))) {
+      return response.status(404).json({ message: "Media not found." });
+    }
 
     const media = report.media.find((entry) => String(entry._id) === mediaId);
     if (!media) return response.status(404).json({ message: "Media not found." });

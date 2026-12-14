@@ -23,11 +23,12 @@ the AI boundary stays replaceable and legal traffic still passes the API's
 rate limiting, structured logging and disclaimer handling. The AI service
 holds no user data.
 
-**Redis** runs as a Compose service and `REDIS_URL` is validated at boot,
-but no application code connects to it: rate limiting uses
-`express-rate-limit`'s in-process store, which suits the single API
-instance this project deploys. A **Socket.IO** server emits a
-`system:ready` handshake; no product feature uses real-time updates.
+**No Redis.** Rate limiting uses `express-rate-limit`'s in-process store and
+the safety score cache is in-process, which suits the single API and AI
+instance this project deploys. A Redis service that no code used was
+removed in the engineering-hardening release; a shared store becomes
+necessary only with more than one API instance. A **Socket.IO** server emits
+a `system:ready` handshake; no product feature uses real-time updates.
 
 ## The legal-answer pipeline
 
