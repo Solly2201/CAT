@@ -3,10 +3,17 @@ import {
   civicDuplicateMaxCandidates,
   civicDuplicateRadiusMeters,
   civicDuplicateWindowDays,
+  civicLikelyDuplicateRadiusMeters,
+  civicLikelyDuplicateWindowDays,
+  civicRecurrenceRadiusMeters,
+  civicRecurrenceWindowDays,
   type CivicCategory,
-  type CivicDuplicateSummary
+  type CivicDuplicateMatch,
+  type CivicDuplicateSummary,
+  type CivicStatus
 } from "@cap/contracts";
 import { CivicReport } from "../models/civic-report.js";
+import { maskPii } from "../lib/pii.js";
 
 // Deterministic duplicate handling for civic reports. No ML, no
 // similarity model: an exact-resubmission fingerprint (hash) plus a
@@ -113,35 +120,80 @@ export type PotentialDuplicateQuery = {
  * redacted to CivicDuplicateSummary so the create endpoint never leaks
  * another citizen's report body through the warning.
  */
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Tier of a nearby same-category report. A RESOLVED report close by means
+ * the problem may have returned (reopening is a staff decision); an open
+ * one very close and very recent is likely the same problem; anything
+ * else within the search area is only nearby.
+ */
+export const classifyDuplicateMatch = (
+  candidate: { status: CivicStatus; distanceMeters: number; ageDays: number }
+): CivicDuplicateMatch => {
+  if (candidate.status === "RESOLVED" && candidate.distanceMeters <= civicRecurrenceRadiusMeters) {
+    return "possible_recurrence";
+  }
+  if (candidate.distanceMeters <= civicLikelyDuplicateRadiusMeters && candidate.ageDays <= civicLikelyDuplicateWindowDays) {
+    return "likely_duplicate";
+  }
+  return "nearby";
+};
+
+const MATCH_ORDER: Record<CivicDuplicateMatch, number> = { likely_duplicate: 0, possible_recurrence: 1, nearby: 2 };
+
 export const findPotentialDuplicates = async (
   query: PotentialDuplicateQuery
 ): Promise<CivicDuplicateSummary[]> => {
   const now = query.now ?? new Date();
-  const since = new Date(now.getTime() - civicDuplicateWindowDays * 24 * 60 * 60 * 1000);
+  const since = new Date(now.getTime() - civicDuplicateWindowDays * DAY_MS);
+  const recurrenceSince = new Date(now.getTime() - civicRecurrenceWindowDays * DAY_MS);
+  const near = (maxDistance: number) => ({
+    $nearSphere: {
+      $geometry: { type: "Point", coordinates: [query.longitude, query.latitude] },
+      $maxDistance: maxDistance
+    }
+  });
 
   // $nearSphere drives off the 2dsphere index and returns nearest-first,
-  // so the most plausible duplicate is always inside the capped list.
-  const candidates = await CivicReport.find({
-    category: query.category,
-    status: { $ne: "REJECTED" },
-    createdAt: { $gte: since },
-    location: {
-      $nearSphere: {
-        $geometry: { type: "Point", coordinates: [query.longitude, query.latitude] },
-        $maxDistance: civicDuplicateRadiusMeters
-      }
-    }
-  }).limit(civicDuplicateMaxCandidates);
+  // so the most plausible duplicate is always inside the capped list. The
+  // second query looks further back, but only for RESOLVED reports right
+  // at this spot: a problem that comes back months later.
+  const [recent, resolved] = await Promise.all([
+    CivicReport.find({
+      category: query.category,
+      status: { $ne: "REJECTED" },
+      createdAt: { $gte: since },
+      location: near(civicDuplicateRadiusMeters)
+    }).limit(civicDuplicateMaxCandidates),
+    CivicReport.find({
+      category: query.category,
+      status: "RESOLVED",
+      createdAt: { $gte: recurrenceSince },
+      location: near(civicRecurrenceRadiusMeters)
+    }).limit(civicDuplicateMaxCandidates)
+  ]);
 
-  return candidates.map((report) => {
+  const seen = new Set<string>();
+  const summaries: CivicDuplicateSummary[] = [];
+  for (const report of [...recent, ...resolved]) {
+    if (seen.has(report.id)) continue;
+    seen.add(report.id);
     const [longitude, latitude] = report.location.coordinates;
-    return {
+    const distanceMeters = Math.round(haversineMeters(query.latitude, query.longitude, latitude, longitude));
+    const ageDays = (now.getTime() - report.createdAt.getTime()) / DAY_MS;
+    summaries.push({
       id: report.id,
-      title: report.title,
+      // Another citizen's words: personal identifiers are masked here.
+      title: maskPii(report.title),
       category: report.category,
       status: report.status,
-      distanceMeters: Math.round(haversineMeters(query.latitude, query.longitude, latitude, longitude)),
-      createdAt: report.createdAt.toISOString()
-    };
-  });
+      distanceMeters,
+      createdAt: report.createdAt.toISOString(),
+      match: classifyDuplicateMatch({ status: report.status, distanceMeters, ageDays })
+    });
+  }
+  return summaries
+    .sort((a, b) => MATCH_ORDER[a.match] - MATCH_ORDER[b.match] || a.distanceMeters - b.distanceMeters)
+    .slice(0, civicDuplicateMaxCandidates);
 };

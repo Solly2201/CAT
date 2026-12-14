@@ -84,6 +84,20 @@ export const civicDuplicateRadiusMeters = 200;
 export const civicDuplicateWindowDays = 30;
 /** Cap on the number of potential duplicates a warning carries. */
 export const civicDuplicateMaxCandidates = 5;
+/**
+ * Tiers for a nearby report, chosen on authored evaluation data where a
+ * wrong link was treated as the costly error (CAT Safety Architecture
+ * Study, Civic/tune_rules.py): same category within 60 m and 7 days was
+ * the widest rule keeping pair precision >= 0.95.
+ */
+export const civicLikelyDuplicateRadiusMeters = 60;
+export const civicLikelyDuplicateWindowDays = 7;
+/** A RESOLVED report this close and this recent suggests the problem has come back. */
+export const civicRecurrenceRadiusMeters = 60;
+export const civicRecurrenceWindowDays = 180;
+
+export const civicDuplicateMatches = ["likely_duplicate", "possible_recurrence", "nearby"] as const;
+export type CivicDuplicateMatch = (typeof civicDuplicateMatches)[number];
 
 // A deliberately redacted view of someone else's report: enough for a
 // citizen to judge "is this my problem?", nothing more. No description,
@@ -98,6 +112,8 @@ export type CivicDuplicateSummary = {
   /** Distance from the location the citizen is submitting, rounded. */
   distanceMeters: number;
   createdAt: string;
+  /** How the report relates to the new one. A suggestion only: nothing is linked or merged. */
+  match: CivicDuplicateMatch;
 };
 
 export type CivicPotentialDuplicateResponse = {
