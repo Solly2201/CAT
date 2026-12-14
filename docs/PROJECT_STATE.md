@@ -1,6 +1,38 @@
 # Citizen Assistance Technology (CAT) — Project State
 
-## Journal release
+## Current state: `journal-final-2026-12-r4` (`8d6930d`)
+
+The current release routes safety with the **modular semantic-led router**
+(`SAFETY_ROUTING_MODE=modular`, the default): a fine-tuned e5-small-v2
+encoder (`data/models/cat-safety-e5-small-ft`, GitHub release
+`safety-encoder-ft-v1`) with emergency, adviser and harmful-intent heads
+under policy M, a deterministic immediate-danger safeguard, and fallback to
+the rules with a fixed notice on encoder failure or a 2 s timeout. Retrieval
+is unchanged: 1,943 chunks from ten sources, `m12_run2`, weighted RRF,
+dense floor 0.41, provision-level currency register.
+
+Selection (protocol 3, `eval/` and the research archive): grouped five-fold
+cross-validation over 20,259 development texts chose the fine-tuned
+encoder (expected cost 0.105 on the C4-C6 rounds against 0.715 for rules
+only). The sealed C7 set was run once: novel emergencies 116/122 (rules
+21/122), adviser 62/63 (4/63), over-routing 7/166 (7/166), grounded answers
+102/146 (100/146), expected cost 0.248 (0.824). All eight integration
+criteria were met; the deployment criteria were not (emergency lower bound
+0.896 < 0.90). Refusal and content release are reported separately: of 334
+harmful development requests, 309 were refused and 2 received excerpts
+under cross-validation. ONNX FP32 is an optional backend (median 8.0 ms
+against 18.5 ms for PyTorch on CPU).
+
+`journal-final-2026-12-r3` (`5f82c75`) added civic privacy (photo metadata
+stripping, identifier masking), tiered nearby-report warnings and
+similar-petition suggestions. Tests at `8d6930d`: Python 614 passed / 14
+skipped in CI (626 passed / 2 strict xfails locally with weights), API 343,
+web 278, MongoDB integration 22; CI and container integration green.
+
+The README summarises results by evaluation type. Everything below this
+section is historical and scoped to the revision it names.
+
+## Earlier journal revisions (historical)
 
 **December 2026 hybrid-safety study (branch `research/hybrid-safety`, tag
 `research-hybrid-safety-eval-2026-12`; production unchanged at

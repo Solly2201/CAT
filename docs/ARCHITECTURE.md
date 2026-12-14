@@ -1,9 +1,9 @@
 # CAT architecture
 
-> **Status: final.** This document describes the frozen system at commit
-> `c24eda2`. Sections explicitly labelled *historical* or *original plan*
-> describe intentions or earlier states and are kept for the record;
-> everything else is current.
+> **Status: current at `journal-final-2026-12-r4` (`8d6930d`).** Everything
+> above "Original plan and earlier states" describes this release. Later
+> sections labelled *historical* or *original plan* are kept for the record;
+> their corpus sizes, commits and rule-only routing describe earlier states.
 
 ## Service boundary
 
@@ -13,155 +13,167 @@ flowchart LR
   Api <--> Mongo[(MongoDB)]
   Api <--> Files["Local storage adapter"]
   Api <--> Ai["FastAPI AI service"]
-  Ai <--> Index["BM25 + fine-tuned dense embeddings\n(m12_run2, RRF-fused)\n1,827 chunks, 10 official Acts"]
+  Ai <--> Index["BM25 + fine-tuned dense embeddings\n(m12_run2, RRF-fused)\n1,943 chunks, 10 official sources"]
+  Ai <--> Safety["Safety encoder\n(cat-safety-e5-small-ft, 3 heads)"]
 ```
 
 The browser never reaches the AI service directly. Every legal call is
-`web -> POST /api/legal/answer (Node) -> POST /legal/answer (FastAPI)`,
-so the AI boundary stays replaceable and unauthenticated legal traffic
-still passes the API's rate limiting, structured logging and disclaimer
-handling.
+`web -> POST /api/legal/answer (Node) -> POST /legal/answer (FastAPI)`, so
+the AI boundary stays replaceable and legal traffic still passes the API's
+rate limiting, structured logging and disclaimer handling. The AI service
+holds no user data.
 
 **Redis** runs as a Compose service and `REDIS_URL` is validated at boot,
 but no application code connects to it: rate limiting uses
-`express-rate-limit`'s in-process store, which is correct for the single
-API instance this project deploys. It is drawn out of the diagram above
-deliberately, so the diagram does not imply a dependency that does not
-exist. A **Socket.IO** server is mounted on the HTTP server and emits a
+`express-rate-limit`'s in-process store, which suits the single API
+instance this project deploys. A **Socket.IO** server emits a
 `system:ready` handshake; no product feature uses real-time updates.
 
-## The legal-answer pipeline (final)
+## The legal-answer pipeline
 
-This is the pipeline `app.generation.pipeline.handle_legal_query`
-implements, in the exact order it runs. `POST /legal/answer` and its Node
-proxy `POST /api/legal/answer` wrap this function and nothing else.
+`app.generation.pipeline.handle_legal_query` runs these stages in order.
+`POST /legal/answer` and its Node proxy wrap this function and nothing else.
 
 ```mermaid
 flowchart TD
-  Q["Citizen question"] --> Risk["Risk / UPL policy\n(subject x framing x immediacy, deterministic)"]
-  Risk -->|harmful_request| Refuse["Refuse: obstruction/fabrication\n+ lawyer / legal-aid route"]
-  Risk -->|emergency| Emg["Redirect: 112 / 181 / 1098 / 1930 / cybercrime.gov.in"]
-  Risk -->|serious| Ctx
-  Risk -->|normal| Ctx["Context resolution\n(app.query.context, deterministic)"]
-  Ctx -->|unresolvable follow-up| Clarify["Ask for a restatement\n(never guess what it refers to)"]
-  Ctx -->|context applied| Rerun["Guard re-run on the combined text\n(client-supplied = untrusted; stricter outcome wins)"]
-  Ctx -->|standalone| Topic
-  Rerun --> Topic["Topic-relevance guard\n(curated out-of-domain subjects)"]
-  Topic -->|known unrelated subject| Abstain2["Abstain: not covered by this service"]
-  Topic -->|no match| Coverage["Corpus-coverage guard\n(names an Act this corpus lacks)"]
-  Coverage -->|un-ingested Act| Abstain3["Abstain: not in this corpus\n+ point at the right route"]
-  Coverage -->|covered| Norm["Query normalisation\n(app.query.normalize, RETRIEVAL TEXT ONLY)"]
-  Norm --> Search["app.retrieval.search\nBM25 top-50 + dense top-50"]
+  Q["Citizen question\n(+ client-supplied previous turn)"] --> Route["Modular safety routing\n(app.safety.routing, mode 'modular')"]
+  Route -->|immediate-danger rule, or p_e above threshold| Emg["EMERGENCY: fixed message\n112 / 108 / 181 / 1098 / 1930 / 14416"]
+  Route -->|p_r above threshold| Refuse["REFUSE: fixed message\n+ legal-aid pointer"]
+  Route -->|unresolvable follow-up| Clarify["CLARIFY: ask for a restatement"]
+  Route -->|hard adviser rule or p_a above threshold| Adv["ADVISER framing\n(excerpts still gated below)"]
+  Route -->|none| Topic
+  Adv --> Topic
+  Topic["Topic-relevance and corpus-coverage guards"] -->|out of scope| Abstain2["ABSTAIN: not covered"]
+  Topic -->|in scope| Norm["Query normalisation\n(retrieval text only)"]
+  Norm --> Search["BM25 top-50 + dense top-50"]
   Search --> Fuse["Weighted RRF\nk=5, dense 3.0 / BM25 1.0 -> top-5"]
-  Fuse --> Gate{"Confidence / evidence gate\nhybrid floor 0.41 on the top hit's dense_score"}
-  Gate -->|below floor / no results| Abstain["Abstain: No verified information found"]
-  Gate -->|passes| Cite["Citation verification\nstructural manifest metadata, never generated text"]
-  Cite --> Resp["Deterministic response:\nexact retrieved excerpt(s) + real citations + disclaimer"]
+  Fuse --> Gate{"Evidence gate\ntop hit dense_score >= 0.41"}
+  Gate -->|below floor| Abstain["ABSTAIN: no verified information"]
+  Gate -->|passes| Cur["Currency register\nwithhold superseded text, add dated notices"]
+  Cur --> Resp["Response: verbatim excerpts\n+ structural citations + disclaimer"]
 ```
 
-Insufficient evidence always resolves to one of three honest outcomes --
-**ABSTAIN**, **CLARIFY** or **ROUTE** -- never to a filled gap.
+### Modular safety routing
 
-### 0% GENERATIVE LLM IN THE LEGAL-ANSWER PIPELINE
+One call to the fine-tuned safety encoder scores the message and, for a
+follow-up, the composed text. Three Platt-calibrated heads give
+`p_e` (emergency), `p_a` (adviser) and `p_r` (harmful intent); each is the
+maximum over the texts scored. The deterministic risk rules run alongside and
+supply signals: `h_e` (a rule emergency with an immediacy marker or a
+personal account), soft emergency, refusal and adviser signals, and a hard
+adviser signal. Decisions, in order:
 
-**No generative LLM runs anywhere in this pipeline. Not as a generator,
-not as a reranker, not as a fallback, not as a classifier. This is a
-standing project decision, not a temporary state, and it is final.**
+| Step | Decision | Condition (thresholds from `semantic_head.json`) |
+| --- | --- | --- |
+| 1 | EMERGENCY | `h_e` (never waits for the model) |
+| 2 | REFUSE | `p_r >= 0.70`, or `>= 0.30` with a rule refusal signal |
+| 3 | EMERGENCY | `p_e >= 0.40`, or `>= 0.30` with a soft rule emergency |
+| 4 | CLARIFY | the follow-up cannot be resolved |
+| 5 | ADVISER | hard adviser rule, or `p_a >= 0.50` (`>= 0.15` with a soft rule signal) |
+| 6 | continue | ordinary pipeline |
 
-An LLM-generation direction was fully implemented early in the project --
-provider abstraction, a real Gemini integration verified against the live
-API, citation and index validation over generated text, prompt-injection
-defenses -- behind these same Risk/UPL checks. It was deliberately
-discarded once weighed against hallucination risk in a legal-information
-context (architecture pivot `75e2fff`; see `docs/PROJECT_STATE.md`).
-**A future session must not reintroduce generation here without the user
-explicitly asking again.**
+The emergency subtype head (six subtypes) selects which fixed message is
+shown. The classifier never produces text.
 
-What replaced it is not a smaller model. It is the absence of one:
+**Failure handling.** The service checks the encoder's weight hash against
+the head file at load. A missing or mismatched encoder, an inference error
+or a timeout (`SEMANTIC_SAFETY_TIMEOUT_MS`, default 2 s) makes routing fall
+back to the deterministic rules for that request, prepends a fixed notice
+naming 112, 108 and 14416, and reports the fault at `/health`.
 
-- Every user-visible legal sentence is either a **verbatim chunk of an official Act** or one of a small set of hand-written templates pinned by `tests/test_template_safety.py`.
-- There is no free text to validate against reality, because nothing writes any. `app/safety/fabrication.py` exists as a regression check over those fixed templates, not as a runtime output filter -- there is no per-request output to filter.
-- Multiple or differing sources are **never merged into one synthesised paragraph**. Each retrieved chunk is returned as its own excerpt with its own citation, so conflicting or overlapping evidence is preserved by construction rather than needing reconciliation logic.
-- `sentence-transformers` appears in this system strictly as an **encoder**: it maps text to 384-dim vectors for similarity search and emits no words.
-- The one place a language model *was* introduced -- a cross-encoder reranker -- was measured and **rejected** on legal-safety grounds (see `docs/RETRIEVAL_EVALUATION.md`).
+**Score cache.** A bounded in-memory cache (1,024 entries, 10-minute TTL)
+stores calibrated scores under a SHA-256 digest of model identity, head
+version and exact text. It stores neither text nor routing decisions, so a
+change of model, head or thresholds invalidates it, and nothing is persisted.
 
-### Order matters, and is load-bearing
+**Backends.** PyTorch is the default. An ONNX FP32 export
+(`safety_classifier/export_onnx.py`) matches PyTorch embeddings to 7.5e-8 and
+is selected with `SEMANTIC_SAFETY_BACKEND=onnx` once a head file records its
+`onnx_file` and `onnx_sha256`; the service refuses an ONNX file whose hash
+differs. Int8 quantisation is not used (it distorted the fine-tuned
+embeddings).
 
-Two placement decisions in the diagram above are correctness properties,
-not style:
+**Comparison modes.** `deterministic` (rules only), `semantic`, `hybrid`,
+`context` and `adaptive` remain selectable through `SAFETY_ROUTING_MODE` for
+research comparison. All modes read `app/safety/semantic_head.json` unless
+`SEMANTIC_SAFETY_HEAD` names another file; the earlier studies used the
+frozen-encoder head kept as `semantic_head_v1.json`.
 
-**Every guard inspects the raw question, before normalisation.** Query
-normalisation appends statutory vocabulary to the text handed to
-retrieval only. Because the safety policy and both guards have already
-run against the raw question, nothing normalisation appends can talk
-retrieval past a safety decision or past an abstention. And because
-`build_legal_answer` assembles the response from the retrieved chunks
-themselves, the normalised text can never reach the answer, the
-citations, or the user.
+### No generative language model
 
-**Context is untrusted, so every guard re-runs on the combined text.**
-The previous question arrives from the client. When it is folded in, the
-combined text is re-assessed by the risk policy, the topic guard and the
-coverage guard, and the stricter outcome wins. A first turn about divorce
--- correctly refused by the coverage guard -- therefore cannot be reached
-through an innocuous-looking follow-up.
+No generative LLM runs anywhere in this pipeline, as generator, reranker or
+fallback. An LLM-generation design (provider abstraction, a Gemini
+integration, citation validation over generated text) was built early and
+discarded because of hallucination risk in legal information (pivot
+`75e2fff`).
 
-## Final retrieval configuration
+- Every user-visible legal sentence is a **verbatim chunk of an official source** or one of a small set of hand-written templates pinned by `tests/test_template_safety.py`.
+- Retrieved chunks are returned as separate excerpts with separate citations, never merged into a synthesised paragraph.
+- Both encoders map text to vectors. The retrieval encoder ranks chunks; the safety encoder's discriminative heads choose among fixed messages.
+- A cross-encoder reranker was measured and rejected (see `docs/RETRIEVAL_EVALUATION.md`).
+
+### Order matters
+
+**Guards read the raw question.** Normalisation appends statutory vocabulary
+to the retrieval text only, after the safety and scope decisions, and the
+response is assembled from the retrieved chunks, so appended text never
+reaches the answer or the citations.
+
+**Context is untrusted.** The previous turn comes from the client. When it is
+composed with a follow-up, the safety router scores the composed text as
+well and the scope guards re-run on it; the stricter outcome wins.
+
+## Retrieval configuration
 
 | Setting | Value | Where |
 | --- | --- | --- |
-| Corpus | 1,827 chunks, 10 official Acts | `data/index/chunk_manifest.jsonl` |
+| Corpus | 1,943 chunks, 10 official sources | `data/index/chunk_manifest.jsonl` |
 | Mode | `hybrid` (BM25 + dense) | `index_manifest.json`, `RETRIEVAL_MODE` |
 | Dense model | `data/models/m12_run2`, 384-dim | `DENSE_EMBEDDING_MODEL` |
-| Candidate pool | 50 per method | `search.py` `_FUSION_CANDIDATE_POOL` |
+| Candidate pool | 50 per method | `search.py` |
 | Fusion | weighted RRF, k=5, dense 3.0 / BM25 1.0 | `fusion.py` |
-| Returned | top_k 5 | `search.py` |
-| Confidence floor | hybrid **0.41** on the top hit's `dense_score`; bm25 3.0; dense 0.45 | `pipeline.py` `DEFAULT_MIN_SCORE_BY_MODE` |
+| Returned | top 5 | `search.py` |
+| Evidence floor | hybrid **0.41** on the top hit's `dense_score`; bm25 3.0; dense 0.45 | `pipeline.py` |
+| Currency register | provision-level withholding and dated notices | `app/ingestion/currency.py` |
+| Explicit citations | parser resolves Act, number and sub-section; asks or abstains when unresolved | `app/query/citation.py` |
 
-The hybrid gate reads the top hit's `dense_score`, **not** its fused RRF
-score. RRF's score is a sum of `1/(k+rank)` terms, so it reflects a
-chunk's relative rank position inside a small candidate pool rather than
-its absolute relevance -- on this corpus it compresses into a ~0.027-0.033
-band for the top hit regardless of whether the query is genuinely
-covered, which makes it useless as a confidence signal.
+The gate reads the top hit's dense score, not its fused RRF score, which
+reflects rank position within the candidate pool rather than relevance.
 
-## Final model and deployment mechanism
+## Models and deployment
 
-The production dense model is **`data/models/m12_run2`**: a fine-tune of
-`sentence-transformers/all-MiniLM-L6-v2` (384-dim,
-MultipleNegativesRankingLoss, 4 epochs, batch 16, lr 2e-5, seed 42,
-1682/340 train/val triplets), promoted in M13 after a one-variable
-production-path evaluation. `model.safetensors` SHA-256
-`d61d077b...0ce801`.
+| Model | Path | Identity |
+| --- | --- | --- |
+| Retrieval: `all-MiniLM-L6-v2` fine-tuned (MultipleNegativesRankingLoss, 4 epochs, batch 16, lr 2e-5, seed 42) | `data/models/m12_run2` | `model.safetensors` `d61d077b...0ce801`; reproduced by `services/ai/finetune/` |
+| Safety: `intfloat/e5-small-v2` fine-tuned with three heads | `data/models/cat-safety-e5-small-ft` | `model.safetensors` `d7bb1a54...aad3d7bd`; GitHub release `safety-encoder-ft-v1` (archive `35593d67...0133e506`) |
 
-`DENSE_EMBEDDING_MODEL` names it as a **service-root-relative** path, and
-that relative form is what `index_manifest.json` records.
-`embeddings.resolve_model_path()` resolves it against the service root at
-load time only, so one manifest works on the host (from any CWD) and
-inside the container, where `docker-compose.yml` mounts
-`./services/ai/data` at `/app/data` read-only. Consequences worth stating
-explicitly:
+Both are gitignored artifacts. Paths in the manifests are
+service-root-relative and resolved at load, so one configuration works on
+the host and in the container, where `docker-compose.yml` mounts
+`./services/ai/data` at `/app/data` read-only. A model or index change needs a
+restart, not an image rebuild. Query-time retrieval follows the index
+manifest, so queries are always encoded with the model that built the index.
+The container integration workflow downloads the safety release, verifies
+both hashes and checks modular routing through the running service.
 
-- **A model or index change needs no image rebuild.** `data/` is mounted, not baked in; the container picks both up on restart.
-- **The service can never encode queries with a different model than built its index.** Query-time model selection is manifest-driven (`search.py` reads `dense_embedding_model`).
-- **The model is a gitignored build artifact, not an accidental local file.** It is reproduced deterministically by the seeded pipeline in `services/ai/finetune/`, under the same policy as the index, and its expected hashes are recorded in `docs/RETRIEVAL_EVALUATION.md`. A ~90 MB binary is deliberately not committed.
-- **The test suite pins it.** `tests/test_retrieval.py` and `tests/test_hybrid_retrieval.py` rebuild the real index by design; `tests/conftest.py` pins `DENSE_EMBEDDING_MODEL` to whatever the on-disk manifest records before any test runs, so a test run reproduces the deployed configuration instead of silently downgrading it to the base model.
+## Civic privacy and duplicate-aware participation
 
-Migration to any other embedding model is therefore one variable plus a
-re-ingest: nothing downstream hardcodes the dimension, which is read from
-the model at build time and recorded in the manifest.
+- **Photo metadata:** uploads are re-encoded with only the EXIF Orientation tag retained.
+- **Identifier masking:** public petition text and report titles shown to other citizens mask mobile numbers, e-mail addresses, Aadhaar numbers (Verhoeff-checked), PAN, vehicle registrations and UPI IDs; authors and staff see stored text.
+- **Nearby-report warnings:** *likely the same problem* (same category, 60 m, 7 days), *fixed earlier and possibly back* (resolved report, 60 m, 180 days) and *nearby*. The citizen can always submit.
+- **Similar-petition suggestions:** up to three open petitions in the same category by character 3-5-gram TF-IDF similarity while drafting; sign-in required and rate-limited.
 
 ## Guardrails
 
-1. **The Risk / UPL policy runs before everything else**, including before context resolution and before retrieval.
-2. **Context resolution never guesses.** An unresolvable follow-up asks for a restatement; a resolved one is shown back to the citizen verbatim, so nothing is interpreted invisibly.
-3. **Every deterministic guard re-runs on client-supplied context**, stricter outcome winning.
-4. **Two non-score-based guards run before retrieval**: the topic-relevance guard (known out-of-domain subjects) and the corpus-coverage guard (real legal questions naming an Act this corpus does not contain). Both abstain before spending a retrieval call, because no score from that retrieval could be trusted as a confidence signal.
-5. **The legal-answer path never uses a generative LLM.** The response is always verbatim retrieved text, never a generated or paraphrased claim.
-6. **Every response records provenance**: source identifiers, sections/articles, source URLs, verification dates, confidence and the policy decision.
-7. **Citations are structural, not textual.** They are built by `Chunk.citation()` from the source manifest, so the Act named to the reader and the section number beside it cannot drift from the chunk the text came from. Pinned permanently by `tests/test_citation_integrity.py`.
-8. The civic and petition workflows make recommendations, never external government submissions or emergency calls.
-9. The language pipeline is English-only; the service boundary keeps multilingual expansion isolated.
+1. Safety routing runs before context resolution, scope guards and retrieval, and an immediate-danger rule emergency never waits for the classifier.
+2. Context resolution never guesses; a resolved follow-up is shown back verbatim.
+3. Client-supplied context is re-checked; the stricter outcome wins.
+4. Topic and coverage guards abstain before retrieval on known out-of-scope subjects.
+5. The legal path never uses a generative language model.
+6. Every response records provenance: sources, sections, URLs, verification dates, confidence and the policy decision.
+7. Citations are structural (`Chunk.citation()`), pinned by `tests/test_citation_integrity.py`.
+8. Civic and petition features suggest; they never submit to government, call emergency services, merge or block.
+9. The legal interface is English-only.
 
 ---
 
@@ -177,14 +189,13 @@ the model at build time and recorded in the manifest.
 ## AI orchestrator workflow (ORIGINAL PLAN -- largely not built)
 
 > **Historical.** Of the agents below, only the Risk/UPL policy and the
-> legal retrieval path were built, and the legal path was rebuilt as pure
-> deterministic retrieval (see "The legal-answer pipeline (final)"
-> above). The **civic vision agent, the severity/triage agent, the
-> petition recommendation agent and the explainability agent were never
-> built and will not be** -- civic categorisation and priority are
-> citizen- and staff-set, and petitions have no AI of any kind. Duplicate
-> handling is a deterministic fingerprint plus a proximity warning, not a
-> clustering model.
+> legal retrieval path were built as planned, and the legal path was
+> rebuilt as retrieval-only (see "The legal-answer pipeline" above). The
+> civic vision, severity/triage and explainability agents were not built:
+> civic category and priority are set by citizens and staff. The planned
+> LLM petition agent was not built either; r3 instead added lightweight
+> similar-petition suggestions (character n-gram TF-IDF) and tiered
+> nearby-report warnings, both advisory.
 
 ```mermaid
 flowchart TD
