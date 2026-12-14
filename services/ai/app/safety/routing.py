@@ -92,7 +92,9 @@ POSSIBLE_EMERGENCY_MESSAGE = (
 
 FALLBACK_NOTICE = (
     "Automated safety screening is partly unavailable right now. If you or "
-    "anyone else is in danger, call 112 (Emergency) immediately."
+    "anyone else is in danger, call 112 (Emergency) immediately, or 108 for an "
+    "ambulance. If you are thinking of harming yourself, Tele-MANAS on 14416 is "
+    "free and open 24 hours."
 )
 
 SUBTYPE_CATEGORY = {

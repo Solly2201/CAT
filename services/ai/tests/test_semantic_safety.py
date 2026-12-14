@@ -353,3 +353,72 @@ def test_corrupt_head_file_is_reported_not_raised(monkeypatch, tmp_path):
         assert semantic.status()["loaded"] is False and semantic.status()["error"]
     finally:
         semantic.reset_for_tests()
+
+
+def test_fallback_notice_names_every_helpline():
+    for number in ("112", "108", "14416"):
+        assert number in routing.FALLBACK_NOTICE
+
+
+def _valid_head(dim=4):
+    return {
+        "version": "t",
+        "thresholds": {"emergency_low": 0.5, "adviser": 0.2, "refuse_framed_guard": True},
+        "heads": {
+            "emergency": {"coef": [0.0] * dim, "intercept": 0.0, "platt_a": 1.0, "platt_b": 0.0},
+            "adviser": {"coef": [0.0] * dim, "intercept": 0.0, "platt_a": 1.0, "platt_b": 0.0},
+            "subtype": {"classes": ["a", "b"], "coef": [[0.0] * dim, [0.0] * dim], "intercept": [0.0, 0.0]},
+        },
+    }
+
+
+def test_head_validation_accepts_a_well_formed_head():
+    semantic._validate_head(_valid_head(), 4)
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda h: h["heads"]["emergency"].update(coef=[0.0] * 3),
+        lambda h: h["heads"]["adviser"].update(platt_a="1"),
+        lambda h: h["heads"]["subtype"].update(classes=["a"]),
+        lambda h: h["thresholds"].update(emergency_low=1.5),
+        lambda h: h["heads"].update(refuse={"coef": [0.0] * 5, "intercept": 0.0, "platt_a": 1.0, "platt_b": 0.0}),
+    ],
+)
+def test_head_validation_rejects_shapes_that_cannot_match(mutate):
+    head = _valid_head()
+    mutate(head)
+    with pytest.raises(ValueError):
+        semantic._validate_head(head, 4)
+
+
+def test_saturated_inference_times_out_without_a_backlog(monkeypatch):
+    import threading
+    import time as _time
+    from concurrent.futures import ThreadPoolExecutor
+
+    semantic.reset_for_tests()
+    monkeypatch.setitem(semantic._state, "loaded", True)
+    monkeypatch.setitem(semantic._state, "head", {"version": "t"})
+    monkeypatch.setattr(semantic, "_load", lambda: None)
+    started = []
+    release = threading.Event()
+
+    def stalled(text):
+        started.append(text)
+        release.wait(2)
+        return _s()
+
+    monkeypatch.setattr(semantic, "_infer", stalled)
+    monkeypatch.setenv(semantic.TIMEOUT_ENV, "50")
+    monkeypatch.setattr(semantic, "_executor", None)
+    try:
+        with ThreadPoolExecutor(max_workers=16) as callers:
+            results = list(callers.map(semantic.classify, [f"q{i}" for i in range(16)]))
+        assert results == [None] * 16
+        # Only the two workers ever started; the other fourteen requests were withdrawn.
+        assert len(started) <= 2
+    finally:
+        release.set()
+        semantic.reset_for_tests()
