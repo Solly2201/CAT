@@ -217,6 +217,13 @@ jobs:
       - name: API readiness reports its MongoDB dependency
         run: curl -fsS http://localhost:4000/health/ready
 
+      # The browser reaches the API only through the web container's nginx
+      # (same origin), which also sends the Content-Security-Policy.
+      - name: Web origin proxies the API and sends a CSP
+        run: |
+          curl -fsS http://localhost:5173/api/petitions | jq -e '.petitions' > /dev/null
+          curl -fsSI http://localhost:5173/ | grep -i "^content-security-policy: default-src 'self'"
+
       # The legal answer path must stay deterministic retrieval: an
       # in-domain question returns cited excerpts, and the response
       # always carries the disclaimer.

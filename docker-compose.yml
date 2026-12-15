@@ -23,8 +23,9 @@ services:
       NODE_ENV: ${NODE_ENV:-development}
       PORT: 4000
       MONGODB_URI: ${MONGODB_URI:-mongodb://mongo:27017/cap}
-      # Set to the number of reverse proxies in front of the API (see .env.example).
-      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-0}
+      # Proxies in front of the API (see .env.example). The web container's
+      # nginx is one; production adds the TLS proxy (docker-compose.prod.yml).
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
       # Overridable so a non-local deployment supplies its own secret;
       # the API refuses to boot in production with the placeholder.
       JWT_SECRET: ${JWT_SECRET:-local-development-secret-change-before-production}

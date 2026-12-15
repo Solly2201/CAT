@@ -7,6 +7,10 @@ RUN npm ci --workspace @cap/web --workspace @cap/contracts
 COPY packages/contracts ./packages/contracts
 COPY apps/web ./apps/web
 WORKDIR /workspace/apps/web
+# The image's nginx forwards /api/ to the API container (infra/nginx), so
+# the app calls its own origin. Override only to point at another API.
+ARG VITE_API_URL=/api
+ENV VITE_API_URL=$VITE_API_URL
 RUN npm run build
 
 FROM nginx:stable-alpine
