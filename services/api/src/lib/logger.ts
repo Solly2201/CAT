@@ -20,6 +20,7 @@ export const redactOptions = {
     "*.password",
     "*.passwordHash",
     "*.token",
+    "*.refreshToken",
     "*.tokenHash"
   ],
   censor: "[redacted]"

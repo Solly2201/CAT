@@ -31,14 +31,20 @@ export const verifyAccessToken = (token: string) =>
 // fails verifyAccessToken's. The refresh token deliberately carries no
 // role -- the stored role is re-read at refresh time, so a demotion takes
 // effect on the next refresh rather than surviving for seven days.
+//
+// `fam` names the server-side session family and `jti` the random id of
+// this particular token in it; the server stores only a hash of the
+// current id and rotates it on every refresh (services/refresh-sessions.ts).
 export type RefreshTokenPayload = {
   sub: string;
   ver?: number;
+  fam?: string;
+  jti?: string;
 };
 
-export const signRefreshToken = (payload: RefreshTokenPayload) =>
+export const signRefreshToken = (payload: RefreshTokenPayload, expiresInSeconds = 7 * 24 * 60 * 60) =>
   jwt.sign({ ver: 0, ...payload }, env.JWT_SECRET, {
-    expiresIn: "7d",
+    expiresIn: expiresInSeconds,
     issuer: "cap-api",
     audience: "cap-refresh"
   });

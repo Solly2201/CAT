@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { LoginInput, LoginResponse, PublicUser, RegisterInput, RegisterResponse } from "@cap/contracts";
-import { api, setUnauthorizedHandler } from "../lib/api";
+import { api, revokeServerSession, setUnauthorizedHandler } from "../lib/api";
 import { clearToken, readToken, writeRefreshToken, writeToken } from "../lib/auth-storage";
 
 // Frontend auth state for the bearer-token API.
@@ -9,8 +9,9 @@ import { clearToken, readToken, writeRefreshToken, writeToken } from "../lib/aut
 // GET /auth/me on load rather than cached beside it, so a revoked token
 // cannot leave a stale "signed in" shell on screen.
 //
-// The API issues a 15-minute access token plus a 7-day refresh token.
-// The response interceptor renews the pair transparently on a 401; only
+// The API issues a 15-minute access token plus a rotating refresh token
+// (each used once; a sign-in lasts at most 30 days). The response
+// interceptor renews the pair transparently on a 401; only
 // when refresh itself fails (expiry, revocation) does the session end and
 // the user return to the login screen.
 
@@ -35,6 +36,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [sessionExpired, setSessionExpired] = useState(false);
 
   const logout = useCallback(() => {
+    revokeServerSession();
     clearToken();
     setUser(null);
     setStatus("anonymous");

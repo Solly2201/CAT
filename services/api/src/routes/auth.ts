@@ -10,7 +10,8 @@ import {
   disclaimerVersion
 } from "@cap/contracts";
 import { User } from "../models/user.js";
-import { signAccessToken, signRefreshToken, verifyRefreshToken } from "../lib/jwt.js";
+import { signAccessToken, verifyRefreshToken } from "../lib/jwt.js";
+import { revokeAllSessions, revokeSession, rotateSession, startSession } from "../services/refresh-sessions.js";
 import { toPublicUser } from "../lib/users.js";
 import { requireAuth } from "../middleware/auth.js";
 import { devVerification, hashVerificationToken, issueVerificationToken } from "../lib/email-verification.js";
@@ -150,7 +151,7 @@ authRouter.post("/login", credentialRateLimiter, async (request, response, next)
 
     return response.json({
       token: signAccessToken({ sub: user.id, role: user.role, ver: user.tokenVersion ?? 0 }),
-      refreshToken: signRefreshToken({ sub: user.id, ver: user.tokenVersion ?? 0 }),
+      refreshToken: await startSession(user.id, user.tokenVersion ?? 0),
       user: toPublicUser(user)
     });
   } catch (error) {
@@ -158,8 +159,16 @@ authRouter.post("/login", credentialRateLimiter, async (request, response, next)
   }
 });
 
+const SESSION_ENDED = { message: "Your session is invalid or has expired." };
+
 // Exchanges a valid refresh token for a fresh access/refresh pair, so a
 // session no longer simply ends after fifteen minutes.
+//
+// Refresh tokens rotate: each is accepted once, and its successor is
+// returned (services/refresh-sessions.ts). Presenting an already-used
+// token revokes that sign-in's whole family and answers 401 with reason
+// "session_revoked", because a second copy of the token exists. Tokens
+// issued before rotation existed carry no family and must sign in again.
 //
 // Every refresh re-reads the account: tokenVersion is compared against
 // stored state (so bumping it still revokes the whole session, refresh
@@ -176,19 +185,53 @@ authRouter.post("/refresh", async (request, response, next) => {
     try {
       payload = verifyRefreshToken(input.refreshToken);
     } catch {
-      return response.status(401).json({ message: "Your session is invalid or has expired." });
+      return response.status(401).json(SESSION_ENDED);
     }
+    if (!payload.fam || !payload.jti) return response.status(401).json(SESSION_ENDED);
 
     const user = await User.findById(payload.sub);
     if (!user || (user.tokenVersion ?? 0) !== (payload.ver ?? 0) || !user.emailVerified) {
-      return response.status(401).json({ message: "Your session is invalid or has expired." });
+      await revokeSession(payload.fam, payload.sub, "account");
+      return response.status(401).json(SESSION_ENDED);
     }
 
-    return response.json({
-      token: signAccessToken({ sub: user.id, role: user.role, ver: user.tokenVersion ?? 0 }),
-      refreshToken: signRefreshToken({ sub: user.id, ver: user.tokenVersion ?? 0 }),
-      user: toPublicUser(user)
-    });
+    const rotation = await rotateSession(payload);
+    if (rotation.kind === "reuse") {
+      request.log.warn({ event: "refresh_token_reuse", userId: payload.sub }, "refresh token reused; session revoked");
+      return response.status(401).json({ ...SESSION_ENDED, reason: "session_revoked" });
+    }
+    if (rotation.kind === "invalid") return response.status(401).json(SESSION_ENDED);
+
+    const token = signAccessToken({ sub: user.id, role: user.role, ver: user.tokenVersion ?? 0 });
+    // In the grace window the client keeps the refresh token another tab
+    // has just stored; returning none keeps the family from forking.
+    return response.json(
+      rotation.kind === "rotated"
+        ? { token, refreshToken: rotation.refreshToken, user: toPublicUser(user) }
+        : { token, user: toPublicUser(user) }
+    );
+  } catch (error) {
+    return next(error);
+  }
+});
+
+/**
+ * Signs out this device: revokes the presented refresh token's family.
+ * Always 204, so the endpoint reveals nothing about the token; the access
+ * token in the browser lapses within 15 minutes and is discarded anyway.
+ */
+authRouter.post("/logout", async (request, response, next) => {
+  try {
+    const input = refreshSchema.safeParse(request.body);
+    if (input.success) {
+      try {
+        const payload = verifyRefreshToken(input.data.refreshToken);
+        if (payload.fam) await revokeSession(payload.fam, payload.sub, "logout");
+      } catch {
+        // Expired or forged: nothing to revoke.
+      }
+    }
+    return response.status(204).end();
   } catch (error) {
     return next(error);
   }
@@ -219,8 +262,11 @@ authRouter.post("/logout-all", requireAuth, async (request, response, next) => {
       { $inc: { tokenVersion: 1 } }
     );
     if (result.matchedCount === 0) {
-      return response.status(401).json({ message: "Your session is invalid or has expired." });
+      return response.status(401).json(SESSION_ENDED);
     }
+    // tokenVersion alone already fails every refresh; marking the families
+    // revoked as well keeps the session records truthful.
+    await revokeAllSessions(request.auth!.userId, "logout_all");
     return response.status(204).end();
   } catch (error) {
     return next(error);

@@ -5,6 +5,7 @@ import { createApp } from "../app.js";
 import { User } from "../models/user.js";
 import { signAccessToken, signRefreshToken } from "../lib/jwt.js";
 import { hashVerificationToken } from "../lib/email-verification.js";
+import { revokeAllSessions, revokeSession, rotateSession, startSession } from "../services/refresh-sessions.js";
 
 vi.mock("../models/user.js", () => ({
   User: {
@@ -15,6 +16,26 @@ vi.mock("../models/user.js", () => ({
     updateOne: vi.fn()
   }
 }));
+
+// Rotation itself (the conditional swap, grace window and family
+// revocation) is enforced by MongoDB and tested against a real server in
+// services/refresh-sessions.integration.test.ts. Here the routes' handling
+// of each outcome is under test.
+vi.mock("../services/refresh-sessions.js", () => ({
+  startSession: vi.fn(),
+  rotateSession: vi.fn(),
+  revokeSession: vi.fn(),
+  revokeAllSessions: vi.fn()
+}));
+
+const sessions = {
+  start: startSession as unknown as ReturnType<typeof vi.fn>,
+  rotate: rotateSession as unknown as ReturnType<typeof vi.fn>,
+  revoke: revokeSession as unknown as ReturnType<typeof vi.fn>,
+  revokeAll: revokeAllSessions as unknown as ReturnType<typeof vi.fn>
+};
+
+const FAMILY = "64b7f9c2e1a2b3c4d5e6f7aa";
 
 const userModel = User as unknown as {
   exists: ReturnType<typeof vi.fn>;
@@ -67,6 +88,15 @@ const validRegistration = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  sessions.start.mockImplementation(async (sub: string, ver: number) =>
+    signRefreshToken({ sub, ver, fam: FAMILY, jti: "first" })
+  );
+  sessions.rotate.mockImplementation(async (payload: { sub: string; ver?: number }) => ({
+    kind: "rotated",
+    refreshToken: signRefreshToken({ sub: payload.sub, ver: payload.ver ?? 0, fam: FAMILY, jti: "next" })
+  }));
+  sessions.revoke.mockResolvedValue(undefined);
+  sessions.revokeAll.mockResolvedValue(1);
 });
 
 describe("POST /api/auth/register", () => {
@@ -258,7 +288,7 @@ describe("GET /api/auth/me", () => {
 });
 
 describe("POST /api/auth/refresh", () => {
-  const refreshFor = (user: FakeUser, ver = 0) => signRefreshToken({ sub: user.id, ver });
+  const refreshFor = (user: FakeUser, ver = 0) => signRefreshToken({ sub: user.id, ver, fam: FAMILY, jti: "current" });
 
   it("exchanges a valid refresh token for a fresh pair", async () => {
     const user = fakeUser({ id: "64b7f9c2e1a2b3c4d5e6f701" });
@@ -351,6 +381,107 @@ describe("POST /api/auth/refresh", () => {
 
     expect(response.status).toBe(401);
   });
+
+  it("rotates: the presented token is exchanged for its successor", async () => {
+    const user = fakeUser({ id: "64b7f9c2e1a2b3c4d5e6f701" });
+    userModel.findById.mockReturnValue(query({ ...user, tokenVersion: 2 }));
+
+    const response = await request(createApp())
+      .post("/api/auth/refresh")
+      .send({ refreshToken: refreshFor(user, 2) });
+
+    expect(response.status).toBe(200);
+    expect(sessions.rotate).toHaveBeenCalledWith(
+      expect.objectContaining({ sub: user.id, ver: 2, fam: FAMILY, jti: "current" })
+    );
+    const decoded = JSON.parse(Buffer.from(response.body.refreshToken.split(".")[1], "base64url").toString());
+    expect(decoded.jti).toBe("next");
+  });
+
+  it("answers a concurrent refresh in the grace window with an access token only", async () => {
+    const user = fakeUser({ id: "64b7f9c2e1a2b3c4d5e6f701" });
+    userModel.findById.mockReturnValue(query({ ...user, tokenVersion: 0 }));
+    sessions.rotate.mockResolvedValue({ kind: "grace" });
+
+    const response = await request(createApp())
+      .post("/api/auth/refresh")
+      .send({ refreshToken: refreshFor(user) });
+
+    expect(response.status).toBe(200);
+    expect(typeof response.body.token).toBe("string");
+    expect(response.body.refreshToken).toBeUndefined();
+  });
+
+  it("revokes on reuse and says so", async () => {
+    const user = fakeUser({ id: "64b7f9c2e1a2b3c4d5e6f701" });
+    userModel.findById.mockReturnValue(query({ ...user, tokenVersion: 0 }));
+    sessions.rotate.mockResolvedValue({ kind: "reuse" });
+
+    const response = await request(createApp())
+      .post("/api/auth/refresh")
+      .send({ refreshToken: refreshFor(user) });
+
+    expect(response.status).toBe(401);
+    expect(response.body.reason).toBe("session_revoked");
+    expect(response.body.token).toBeUndefined();
+  });
+
+  it("rejects a token of an expired or revoked session", async () => {
+    const user = fakeUser({ id: "64b7f9c2e1a2b3c4d5e6f701" });
+    userModel.findById.mockReturnValue(query({ ...user, tokenVersion: 0 }));
+    sessions.rotate.mockResolvedValue({ kind: "invalid" });
+
+    const response = await request(createApp())
+      .post("/api/auth/refresh")
+      .send({ refreshToken: refreshFor(user) });
+
+    expect(response.status).toBe(401);
+  });
+
+  it("rejects a pre-rotation token that names no session", async () => {
+    const user = fakeUser({ id: "64b7f9c2e1a2b3c4d5e6f701" });
+    userModel.findById.mockReturnValue(query({ ...user, tokenVersion: 0 }));
+
+    const response = await request(createApp())
+      .post("/api/auth/refresh")
+      .send({ refreshToken: signRefreshToken({ sub: user.id, ver: 0 }) });
+
+    expect(response.status).toBe(401);
+    expect(sessions.rotate).not.toHaveBeenCalled();
+  });
+
+  it("revokes the session when the account no longer accepts it", async () => {
+    const user = fakeUser({ id: "64b7f9c2e1a2b3c4d5e6f701" });
+    userModel.findById.mockReturnValue(query({ ...user, tokenVersion: 1 }));
+
+    const response = await request(createApp())
+      .post("/api/auth/refresh")
+      .send({ refreshToken: refreshFor(user, 0) });
+
+    expect(response.status).toBe(401);
+    expect(sessions.revoke).toHaveBeenCalledWith(FAMILY, user.id, "account");
+    expect(sessions.rotate).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/auth/logout", () => {
+  it("revokes the presented token's session", async () => {
+    const token = signRefreshToken({ sub: "64b7f9c2e1a2b3c4d5e6f701", ver: 0, fam: FAMILY, jti: "x" });
+
+    const response = await request(createApp()).post("/api/auth/logout").send({ refreshToken: token });
+
+    expect(response.status).toBe(204);
+    expect(sessions.revoke).toHaveBeenCalledWith(FAMILY, "64b7f9c2e1a2b3c4d5e6f701", "logout");
+  });
+
+  it("answers 204 without revealing anything for a bad or missing token", async () => {
+    const garbage = await request(createApp()).post("/api/auth/logout").send({ refreshToken: "nope" });
+    const missing = await request(createApp()).post("/api/auth/logout").send({});
+
+    expect(garbage.status).toBe(204);
+    expect(missing.status).toBe(204);
+    expect(sessions.revoke).not.toHaveBeenCalled();
+  });
 });
 
 describe("login refresh token issuance", () => {
@@ -368,6 +499,7 @@ describe("login refresh token issuance", () => {
       Buffer.from(response.body.refreshToken.split(".")[1], "base64url").toString()
     );
     expect(decoded.aud).toBe("cap-refresh");
+    expect(sessions.start).toHaveBeenCalledWith(user.id, 0);
     // The refresh token carries no role: the stored role is re-read at
     // refresh time instead of being trusted for seven days.
     expect(decoded.role).toBeUndefined();
@@ -390,6 +522,7 @@ describe("POST /api/auth/logout-all", () => {
       { _id: userId, tokenVersion: 3 },
       { $inc: { tokenVersion: 1 } }
     );
+    expect(sessions.revokeAll).toHaveBeenCalledWith(userId, "logout_all");
   });
 
   it("rejects a token from an already-revoked session", async () => {

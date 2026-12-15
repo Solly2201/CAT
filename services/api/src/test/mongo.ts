@@ -3,6 +3,7 @@ import { CivicReport } from "../models/civic-report.js";
 import { Petition } from "../models/petition.js";
 import { Signature } from "../models/signature.js";
 import { User } from "../models/user.js";
+import { RefreshSession } from "../models/refresh-session.js";
 
 /**
  * A real `mongod` for the integration suite.
@@ -43,7 +44,7 @@ const TEST_DB_NAME = "cap_integration_test";
 const DEFAULT_URI = "mongodb://127.0.0.1:27017";
 
 /** Models whose indexes or validators carry a guarantee worth testing. */
-const indexedModels = [User, CivicReport, Petition, Signature];
+const indexedModels = [User, CivicReport, Petition, Signature, RefreshSession];
 
 export const startMongo = async (): Promise<void> => {
   const uri = process.env.MONGODB_TEST_URI ?? DEFAULT_URI;

@@ -9,7 +9,8 @@ vi.mock("../lib/api", async (importOriginal) => {
   return {
     ...actual,
     api: { get: vi.fn(), post: vi.fn() },
-    setUnauthorizedHandler: vi.fn()
+    setUnauthorizedHandler: vi.fn(),
+    revokeServerSession: vi.fn()
   };
 });
 

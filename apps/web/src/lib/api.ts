@@ -34,10 +34,13 @@ const refreshSession = (): Promise<string | null> => {
     const refreshToken = readRefreshToken();
     refreshInFlight = (refreshToken
       ? axios
-          .post<{ token: string; refreshToken: string }>(`${BASE_URL}/auth/refresh`, { refreshToken }, { timeout: 10_000 })
+          .post<{ token: string; refreshToken?: string }>(`${BASE_URL}/auth/refresh`, { refreshToken }, { timeout: 10_000 })
           .then((response) => {
             writeToken(response.data.token);
-            writeRefreshToken(response.data.refreshToken);
+            // Refresh tokens rotate. When another tab refreshed with the same
+            // token a moment earlier, the API answers with an access token
+            // only; the successor that tab stored stays in place.
+            if (response.data.refreshToken) writeRefreshToken(response.data.refreshToken);
             return response.data.token;
           })
           .catch(() => null)
@@ -77,6 +80,17 @@ api.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+
+/**
+ * Ends this device's session on the server as well as locally. Best
+ * effort: the local tokens are cleared by the caller whatever happens, and
+ * an unreachable API only means the refresh token lapses on its own.
+ */
+export const revokeServerSession = (): void => {
+  const refreshToken = readRefreshToken();
+  if (!refreshToken) return;
+  void axios.post(`${BASE_URL}/auth/logout`, { refreshToken }, { timeout: 5_000 }).catch(() => undefined);
+};
 
 /** Extracts the API's error message, falling back to a caller-supplied default. */
 export const apiErrorMessage = (error: unknown, fallback: string): string => {

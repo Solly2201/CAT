@@ -8,6 +8,7 @@ import { CivicReport } from "./models/civic-report.js";
 import { Petition } from "./models/petition.js";
 import { Signature } from "./models/signature.js";
 import { User } from "./models/user.js";
+import { RefreshSession } from "./models/refresh-session.js";
 
 const app = createApp();
 const server = createServer(app);
@@ -20,7 +21,7 @@ io.on("connection", (socket) => {
 // Models whose indexes carry a correctness or security guarantee. One
 // signature per citizen per petition is enforced only by Signature's
 // unique compound index, and User.email is unique on the same basis.
-const indexedModels = [User, CivicReport, Petition, Signature];
+const indexedModels = [User, CivicReport, Petition, Signature, RefreshSession];
 
 // A dropped database connection is the failure most likely to be
 // misread as an application bug, so it is logged as its own event

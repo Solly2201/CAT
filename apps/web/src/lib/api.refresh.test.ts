@@ -1,6 +1,6 @@
 import axios from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, setUnauthorizedHandler } from "./api";
+import { api, revokeServerSession, setUnauthorizedHandler } from "./api";
 import { readRefreshToken, readToken, writeRefreshToken, writeToken } from "./auth-storage";
 
 // The transparent-renewal interceptor, tested against the real axios
@@ -67,6 +67,21 @@ describe("access-token refresh on 401", () => {
     expect(replay.headers.Authorization).toBe("Bearer new-access");
   });
 
+  it("keeps the stored refresh token when the API answers a concurrent refresh with an access token only", async () => {
+    writeToken("stale-access");
+    writeRefreshToken("successor-stored-by-another-tab");
+    plan = [
+      { status: 401, data: { message: "expired" } },
+      { status: 200, data: { user: { id: "u1" } } }
+    ];
+    postSpy.mockResolvedValue({ data: { token: "new-access" } });
+
+    await api.get("/auth/me");
+
+    expect(readToken()).toBe("new-access");
+    expect(readRefreshToken()).toBe("successor-stored-by-another-tab");
+  });
+
   it("ends the session when refresh itself fails", async () => {
     writeToken("stale-access");
     writeRefreshToken("revoked-refresh");
@@ -126,5 +141,23 @@ describe("access-token refresh on 401", () => {
     // Exactly one refresh; the second 401 is terminal.
     expect(postSpy).toHaveBeenCalledTimes(1);
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("sign-out", () => {
+  it("revokes the refresh token's session on the server", () => {
+    writeRefreshToken("this-device");
+    postSpy.mockResolvedValue({ status: 204 });
+
+    revokeServerSession();
+
+    expect(postSpy).toHaveBeenCalledTimes(1);
+    expect(String(postSpy.mock.calls[0][0])).toMatch(/\/auth\/logout$/);
+    expect(postSpy.mock.calls[0][1]).toEqual({ refreshToken: "this-device" });
+  });
+
+  it("does nothing without a stored refresh token", () => {
+    revokeServerSession();
+    expect(postSpy).not.toHaveBeenCalled();
   });
 });
