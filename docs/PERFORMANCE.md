@@ -130,6 +130,33 @@ restart. After restore: users 484, reports 5,290, petitions 11, signatures
 402 and 13 indexes, identical to the source; the uploads tree digest was
 identical; authority sign-in and a restored photo (200, 57,803 bytes) worked.
 
+## Backup consistency under concurrent writes (e2)
+
+Isolated stack with the production configuration (authentication,
+least-privilege accounts, web nginx in front of the API; `NODE_ENV`
+development only so k6 can verify its synthetic accounts). For 3 m 45 s,
+40 k6 users ran the database workload through the web nginx, and a second
+writer inserted users, petitions with two-step signatures and reports
+directly into MongoDB (9,265 iterations, about 75 writes/s). Eight backups
+were taken during the run, alternating without and with the fsync lock,
+and each was restored into a scratch MongoDB and checked.
+
+| Backups | Dangling references | Signature count off by one (mid-pair) | Referenced photos missing from archive | Orphan photos in archive |
+| --- | --- | --- | --- | --- |
+| 4 without lock | 1 backup: a signature whose petition and citizen were not in the dump | 2 of 4 | 0 | 6 to 20 |
+| 4 with lock | 0 | 1 of 4 | 0 | 20 to 26 |
+
+The lock paused writes for 2.7 to 4.1 s per backup, mostly mongosh start-up
+for the lock and unlock commands; requests waited and none failed (0
+unexpected errors of 9,920). Over the whole run, write endpoints had a
+median of 5 to 8 ms, a p99 of 1.0 to 1.2 s and a maximum of 1.7 s, the slow
+tail being requests that arrived during a lock. A count off by one is a signature inserted before
+its count increment, which no snapshot can avoid without a transaction;
+`ops/restore.sh` rebuilds the counts (one repaired in the end-to-end
+restore, 15 s). Orphans are photos uploaded after the dump and are removed
+by `storage:sweep`. The restore script exits 1 when references dangle
+(checked with the unlocked backup).
+
 ## Security checks (live, isolated stack)
 
 | Probe | Result |
@@ -146,7 +173,7 @@ identical; authority sign-in and a restored photo (200, 57,803 bytes) worked.
 | Foreign `Origin` | CORS allows only the configured web origin |
 | Web server headers | `nosniff`, `X-Frame-Options: DENY`, referrer and permissions policies; nginx version hidden |
 | `npm audit` (all workspaces) / `pip-audit` | 0 / 0 known vulnerabilities |
-| Trivy, HIGH+CRITICAL | API image 0; web image 0; AI image 47 Debian packages without an upstream fix (util-linux family, rebuilt with `apt-get upgrade` each build) and 1 vendored setuptools copy (CVE-2025-47273, package-index download path, not reachable at runtime); MongoDB image 11 in upstream-bundled tools (mongosh `js-yaml`, Go `x/net` in database tools), fixed upstream in later builds and not reachable from the network |
+| Trivy, HIGH+CRITICAL | API image 0; web image 0; AI image 47 Debian packages without an upstream fix (util-linux family, rebuilt with `apt-get upgrade` each build) and 1 vendored setuptools copy (CVE-2025-47273, package-index download path, not reachable at runtime); MongoDB image 5 after e2 (upstream `mongo:7.0`/`8.0`: 39): mongosh `js-yaml` and Go `x/net` in `mongodump`/`mongorestore`, no fixed upstream release, not reachable (ENGINEERING_REVIEW.md, e2 section) |
 
 These checks are automated and targeted. They are not a penetration test
 or a security certification.

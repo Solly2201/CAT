@@ -13,10 +13,10 @@ emergency use. In an emergency, call **112**.
 
 **Releases.** The research release evaluated in the journal article is
 [`journal-final-2026-12-r4`](https://github.com/Solly2201/CAT/tree/journal-final-2026-12-r4)
-(`8d6930d`), frozen. The current engineering release, `engineering-2026-12-e1`,
-adds reliability, security and operations hardening on top of it without
-changing models, thresholds, corpus or routing decisions (sealed-set parity
-825/825). See [Releases and history](#releases-and-history).
+(`8d6930d`), frozen. The engineering releases `engineering-2026-12-e1` and
+`engineering-2026-12-e2` (current) add reliability, security and operations
+hardening on top of it without changing models, thresholds, corpus or
+routing decisions (sealed-set parity 825/825). See [Releases and history](#releases-and-history).
 
 ## Contents
 
@@ -202,15 +202,15 @@ quantisation distorted the fine-tuned encoder and is not used.
 
 ## 7. Testing and CI
 
-| Suite | Research release `8d6930d` | Engineering release (`95720a9` and later) |
+| Suite | Research release `8d6930d` | Engineering release e2 |
 | --- | --- | --- |
 | Python, CI (no model weights) | 614 passed, 14 skipped | 619 passed, 14 skipped |
 | Python, local with weights | 626 passed, 2 expected failures (strict) | 631 passed, 2 expected failures |
-| API unit (vitest) | 343 passed | 359 passed |
-| Web unit (vitest) | 278 passed | 278 passed |
-| MongoDB integration | 22 passed | 22 passed |
+| API unit (vitest) | 343 passed | 367 passed |
+| Web unit (vitest) | 278 passed | 281 passed |
+| MongoDB integration | 22 passed | 30 passed |
 | Typecheck and production build | clean | clean |
-| Container integration | passed | passed (release encoder downloaded, hashes checked, modular routing asserted end to end) |
+| Container integration | passed | passed (release encoder downloaded, hashes checked, modular routing asserted end to end, web origin proxies the API with a CSP) |
 
 CI (`.github/workflows/ci.yml`) is green on `main` and on the engineering branch. `npm audit` and
 `pip-audit` report no known vulnerabilities. Retrieval and safety evaluations
@@ -261,13 +261,17 @@ whole stack with `docker compose up`.
 | `SEMANTIC_SAFETY_CACHE_TTL_S` | `600` | score cache lifetime |
 | `AI_TORCH_THREADS` (compose) | `2` | PyTorch intra-op threads; larger values oversubscribe the CPU under load |
 | `AI_MAX_CONCURRENT_REQUESTS`, `AI_QUEUE_TIMEOUT_S` | `4`, `10` | admission control: concurrent legal/search computations, queue wait before a 503 |
-| `TRUST_PROXY_HOPS` (API) | `0` | reverse proxies in front of the API, for per-client rate limits |
+| `TRUST_PROXY_HOPS` (API) | `1` in compose, `2` in production, `0` for `npm run dev` | reverse proxies in front of the API (web nginx, TLS proxy), for per-client rate limits |
 | `DENSE_EMBEDDING_MODEL`, `RETRIEVAL_MODE`, `LEGAL_CHAT_MIN_SCORE` | manifest, auto, per mode | retrieval settings |
 
 **Deployment:** `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d`
-behind a TLS reverse proxy. The production override publishes no MongoDB or
-AI port, enables MongoDB authentication and refuses to start without
-`JWT_SECRET`, `WEB_ORIGIN`, `MONGODB_URI` and the MongoDB credentials; set
+behind a TLS reverse proxy that forwards to the web container
+(127.0.0.1:5173). The web container serves the app and forwards `/api/` to
+the API, so the browser uses one origin; no other service publishes a port.
+MongoDB runs with authentication and the API connects as `cap_app`, which can
+read and write the `cap` database only. The override refuses to start
+without `JWT_SECRET`, `WEB_ORIGIN`, `MONGO_ROOT_USERNAME`,
+`MONGO_ROOT_PASSWORD`, `MONGO_APP_PASSWORD` and `MONGO_BACKUP_PASSWORD`; set
 `SMTP_URL` if self-registration is enabled. Run
 `python scripts/check_artifacts.py` (from `services/ai/`) before starting the
 AI service. `data/` is mounted read-only, so model or index changes need a
@@ -311,10 +315,10 @@ capacity.
 Engineering controls ([docs/ENGINEERING_REVIEW.md](docs/ENGINEERING_REVIEW.md)
 covers all twelve domains of the checklist used):
 
-- **Identity:** 15-minute access and 7-day refresh JWTs with separate audiences; role and token version re-read for privileged actions and cross-user reads; `POST /api/auth/logout-all` revokes every session; credential endpoints limited to 20 failures per 15 minutes.
+- **Identity:** 15-minute access JWTs; refresh tokens rotate on every use and are tracked per sign-in in MongoDB (a sign-in lasts at most 30 days), and presenting an already-used refresh token revokes that sign-in; role and token version re-read for privileged actions and cross-user reads; `POST /api/auth/logout` and `/logout-all`; credential endpoints limited to 20 failures per 15 minutes. Tokens stay in browser storage behind a strict Content-Security-Policy (evaluation of the cookie alternative and its CSRF requirements in ENGINEERING_REVIEW.md).
 - **Uploads:** 5 MB JPEG/PNG only, magic-byte check, metadata stripped, generated names, path confinement; a failed insert deletes its image and `npm run storage:sweep` finds crash leftovers.
 - **Resilience:** explicit timeouts on every downstream call, idempotent report submission, atomic petition counts with compensation, conditional civic transitions, admission control with an explicit busy response naming 112.
-- **Operations:** liveness and readiness endpoints, safety fallback and admission counters, `ops/backup.sh` and `ops/restore.sh` (restore verified into an isolated project), artifact and currency checks, resource limits and least-privilege containers, production compose override.
+- **Operations:** liveness and readiness endpoints, safety fallback and admission counters, point-in-time backups (`ops/backup.sh`, verified consistent under concurrent writes) and restores that rebuild derived counts and check references (`ops/restore.sh`), least-privilege database accounts, artifact and currency checks, resource limits and least-privilege containers, production compose override.
 - **Checks:** `npm audit` and `pip-audit` clean; Trivy finds no HIGH or CRITICAL issue in the API and web images (residual base-image findings for the AI and MongoDB images are listed in PERFORMANCE.md); live access-control, injection and upload probes.
 
 These checks do not amount to a penetration test, a certification or
@@ -328,13 +332,14 @@ production readiness.
 - **Coverage.** Ten central sources and no case law. POCSO, motor vehicles, matrimonial and labour law, tenancy and data protection are not indexed; the coverage guard and evidence gate abstain on them. The currency register reflects checks on 13 December 2026 and needs manual upkeep.
 - **Retrieval errors.** On the deployed citizen benchmark the evidence gate withholds about 9% of answerable questions, and 21 of 281 rank another Act first; on unseen authored prompts some unsupported questions still receive excerpts.
 - **Civic evaluation** uses authored reports with exact coordinates and dates; photo-based duplicate detection and face or number-plate masking are not built. Civic priority is set by staff, not predicted.
-- **Operations.** Single host: rate limiting is in-process, media is served from local disk (the storage adapter is ready for object storage), and there is no hosted monitoring, alerting or on-call. Refresh tokens are not rotated with reuse detection. Retention and account-deletion policy are not yet decided. Email verification needs `SMTP_URL`.
+- **Operations.** Single host: rate limiting is in-process, media is served from local disk (the storage adapter is ready for object storage), and there is no hosted monitoring, alerting or on-call. Retention, account deletion and anonymisation are planned ([docs/DATA_RETENTION_PLAN.md](docs/DATA_RETENTION_PLAN.md)) but await policy approval and are not implemented. Email verification needs `SMTP_URL`.
 
 ## Releases and history
 
 | Tag | Commit | Content |
 | --- | --- | --- |
-| `engineering-2026-12-e1` | see tag | **Current engineering release.** Hardening on top of r4; no research-behaviour change |
+| `engineering-2026-12-e2` | see tag | **Current engineering release.** Refresh-token rotation, same-origin web proxy with CSP, least-privilege MongoDB accounts, consistent backups |
+| `engineering-2026-12-e1` | `0cd6682` | Reliability, security and operations hardening on top of r4; no research-behaviour change |
 | `journal-final-2026-12-r4` | `8d6930d` | **Research release** evaluated in the journal article; modular semantic safety routing as default |
 | `research-semantic-led-p3-2026-12` | `3d186b6` | Frozen candidate of the third selection protocol |
 | `journal-final-2026-12-r3` | `5f82c75` | Civic privacy, tiered nearby warnings, similar-petition suggestions |

@@ -1,4 +1,8 @@
-# Engineering review (engineering-hardening release)
+# Engineering review (engineering releases e1 and e2)
+
+The matrix reflects the state after `engineering-2026-12-e2`; what e2
+changed, and the browser token storage and CSRF evaluation, are in the
+section [Second engineering release (e2)](#second-engineering-release-e2).
 
 Review of CAT against the twelve domains of the engineering-implementation
 guardrails checklist, on branch `engineering/hardening-2026-12` from the
@@ -69,18 +73,18 @@ with two PyTorch threads.
 | Control | Status | Evidence / rationale |
 | --- | --- | --- |
 | Rate limiting | Verified | global 100/15 min; legal 60; report creation 20; credentials 20 failures; workflow, petitions and signatures own limits; per-client behind a proxy with `TRUST_PROXY_HOPS` |
-| JWT lifecycle | Verified | HS256, 15 min access / 7 d refresh, issuer + distinct audiences; refresh re-reads role and version; `logout-all` revokes |
+| JWT lifecycle | Verified | HS256, 15 min access; refresh tokens rotate (7 d each, session at most 30 d); issuer + distinct audiences; refresh re-reads role and version; `logout` and `logout-all` revoke |
 | Stale role | Verified | privileged writes and cross-user civic reads re-read role and version; citizen-only stateless routes accept a claim for up to 15 min (harmless: citizen is the lowest role) |
-| Refresh-token rotation with reuse detection | Deferred | refresh tokens are stateless and reusable until expiry or `logout-all`; trigger: real users. Needs a token store |
-| Tokens in browser storage (not httpOnly cookies) | Implemented, risk accepted | bearer tokens avoid CSRF entirely; XSS exposure mitigated by React escaping, no `dangerouslySetInnerHTML`, CSP from helmet on the API |
-| CSRF | N/A | no cookie authentication |
+| Refresh-token rotation with reuse detection | Verified | MongoDB session families; reuse of a replaced token revokes the family; 20 s grace for concurrent tabs; 8 integration tests on MongoDB 7.0, live probe |
+| Tokens in browser storage (not httpOnly cookies) | Evaluated, risk accepted for now | see the e2 section: rotation, a strict CSP on the app origin and no HTML sinks; httpOnly cookie for the refresh token is the documented next step |
+| CSRF | N/A while bearer tokens are used | no cookie authentication; requirements for the cookie variant are set out in the e2 section |
 | CORS | Verified | single configured origin; wildcard rejected in production (`env.test.ts`) |
-| XSS | Implemented | React escaping; no raw HTML sinks (grep); API sends helmet CSP |
+| XSS | Verified | React escaping; no raw HTML sinks (grep); the web origin sends a CSP with `script-src 'self'`, no inline script and `connect-src 'self'`; built bundle has no inline script, `eval` or injected style |
 | Injection (NoSQL) | Verified | Zod-typed inputs; ObjectId validation; petition search regex-escaped; live probes with operator objects in body and query answered 400 |
 | SSRF | N/A | no user-supplied URL is fetched (`profilePhotoUrl` is stored, never fetched) |
 | Uploads | Verified | 5 MB, one file, MIME allow-list, magic-byte check, re-encode without metadata, generated names, path-confinement on read; disguised executable and SVG rejected (415) in tests and live |
 | Secrets | Verified | none in the repository (`.env` ignored); production refuses the placeholder JWT secret; no secrets in images (build args checked) |
-| Sensitive logging | Verified | API logs id, method, path; AI has no access log; question text never logged (test) |
+| Sensitive logging | Verified | API logs id, method, path (no IP); passwords, access and refresh tokens and cookies redacted; AI has no access log; question text never logged (test) |
 | Prompt injection | N/A in the generative sense | no generative model and no tool use; the classifier and retrieval read untrusted text but can only pick fixed messages or verbatim excerpts |
 | TLS | Author action | terminates at the deployment reverse proxy |
 | Encryption at rest | Deferred | disk encryption is a host decision; backups must be encrypted (OPERATIONS section 4) |
@@ -94,7 +98,7 @@ with two PyTorch threads.
 | Control | Status | Evidence / rationale |
 | --- | --- | --- |
 | Modular monolith + one AI service | Implemented | the AI boundary exists because the models are Python; no further split is justified |
-| Internal services not exposed | Verified | production override publishes no MongoDB or AI port; dev ports bind 127.0.0.1 |
+| Internal services not exposed | Verified | production override publishes only the web port; the API is reached through the web nginx (`/api/`); MongoDB, API and AI have no host port (checked with `docker compose ps`); dev ports bind 127.0.0.1 |
 | Reverse proxy / gateway / service discovery / load balancing | N/A | single instance per service; the TLS proxy is the only gateway needed |
 | Failure isolation | Verified | AI outage leaves civic and petitions working (readiness does not gate on AI); failure matrix in OPERATIONS |
 
@@ -129,7 +133,8 @@ with two PyTorch threads.
 | Transactions | Deferred, documented | standalone mongod has no multi-document transactions; compensating writes cover the one two-document operation |
 | Migrations | N/A so far | schema additions are additive with defaults; trigger: a breaking schema change |
 | Replicas / sharding | N/A | data volume is small |
-| Backup and restore | Verified | restore test (section 12) |
+| Backup and restore | Verified | point-in-time dump under fsync lock; restore rebuilds derived counts and checks references (section 12) |
+| Database account | Verified | API connects as `cap_app` (`readWrite` on `cap` only); live probe: admin reads, other databases, user creation, database drop, shutdown and fsync refused; root used only to create accounts |
 
 ### 7. Caching
 
@@ -156,7 +161,7 @@ with two PyTorch threads.
 | Minimal images, non-root | Verified | API on alpine as `app`; AI as UID 65532; Mongo via `setpriv` not gosu; web nginx master runs as root (stock image), workers unprivileged |
 | Resource limits | Verified | AI 2 GB/4 CPU, Mongo 1 GB, API 512 MB/2 CPU, web 128 MB |
 | Least privilege | Implemented | `no-new-privileges` on all; `cap_drop: ALL` on API and AI |
-| Image scanning | Verified, residual risk | Trivy HIGH+CRITICAL: API 0, web 0; AI 47 Debian packages without upstream fix + 1 vendored setuptools (not reachable); MongoDB 11 in upstream-bundled tools. Rebuild images regularly |
+| Image scanning | Verified, residual risk | Trivy HIGH+CRITICAL: API 0, web 0; AI 47 Debian packages without upstream fix + 1 vendored setuptools (not reachable); MongoDB 5 (upstream `mongo:7.0` and `mongo:8.0`: 39), all denial-of-service bugs in parsers fed no untrusted input, no fixed upstream release (e2 section). Rebuild images regularly |
 | Environment separation | Implemented | dev, CI, perf (`-p catperf`) and production override |
 | Kubernetes, Terraform, Helm, multi-region | N/A | one host; compose is the deployment description |
 
@@ -185,7 +190,8 @@ with two PyTorch threads.
 
 | Control | Status | Evidence / rationale |
 | --- | --- | --- |
-| Backups | Verified | `ops/backup.sh` (mongodump archive + uploads tar + SHA-256 manifest) |
+| Backups | Verified | `ops/backup.sh` (mongodump under fsync lock, then uploads tar, SHA-256 manifest), as `cap_backup` |
+| Backup consistency under concurrent writes | Verified | 8 backups under k6 load plus a database writer: unlocked dumps produced a dangling signature (1 of 4), locked dumps none (4 of 4); every referenced photo present in all 8; writes paused about 3 s, 0 request errors |
 | Restore test | Verified | backup 12 s; restore into an isolated project 20 s; all counts, indexes and the uploads digest identical; sign-in and photo served |
 | RPO/RTO | Implemented | proposed 24 h RPO (daily backup); measured restore 20 s for 0.7 MB database + 307 MB photos |
 | Runbooks | Implemented | `docs/OPERATIONS.md` |
@@ -196,7 +202,7 @@ with two PyTorch threads.
 
 | Requirement | Outcome |
 | --- | --- |
-| Data lifecycle | Retention and deletion policy is an author/institution decision (DPDP Act 2023); technical design in OPERATIONS section 8. Attachment lifecycle: cleanup on failed insert, sweep for crash leftovers |
+| Data lifecycle | Implementation plan with proposed periods for approval: `docs/DATA_RETENTION_PLAN.md`. Sessions expire by TTL (30 d). Attachment lifecycle: cleanup on failed insert, sweep for crash leftovers and missing files |
 | Artifact lifecycle | `check_artifacts.py`, copy-verify-rollback procedure; models hash-pinned |
 | Statutory currency monitoring | weekly check with a 120-day re-verification limit; manual re-check procedure |
 | Failure matrix | OPERATIONS section 3 |
@@ -207,6 +213,58 @@ with two PyTorch threads.
 | Accessibility and responsiveness | static check: every form control labelled, `lang` set, images have `alt`, responsive viewport and Tailwind breakpoints. A screen-reader and keyboard audit with users is an author action |
 | Storage abstraction | `LocalFileStorage` behind save/read/remove/list; an S3 adapter needs only those four methods |
 | Cost and capacity | single 4 vCPU / 8 GB host; no paid dependency; capacity in PERFORMANCE.md |
+
+## Second engineering release (e2)
+
+| Change | Why | Verified by |
+| --- | --- | --- |
+| Refresh-token rotation, session families, reuse detection; `POST /api/auth/logout` | a stolen refresh token was usable for 7 days and undetectable | 8 unit + 8 MongoDB integration tests; live: rotate, grace, reuse revokes family (legitimate token dies too), logout |
+| Web: same-origin `/api/` through the web nginx; CSP; build no longer hard-codes `localhost:4000` | every built web image called `http://localhost:4000/api`, so it worked only on the developer's machine; same origin allows `connect-src 'self'` | live requests through nginx; header check; bundle scan; 3 MB upload passes the proxy |
+| Least-privilege MongoDB accounts (`cap_app`, `cap_backup`) | the production API connected as root | live privilege probe (section 6 row) |
+| Consistent backups (fsync lock), restore-time recount and reference check, `missing` count in `storage:sweep` | unlocked dumps under load can contain dangling references | experiment in PERFORMANCE.md |
+| MongoDB image without unused database tools | 6 tools CAT never runs each carried a finding | rescan 11 -> 5; backup and restore on the new image |
+| Refresh tokens redacted in logs | defence in depth | inspection |
+
+Existing refresh tokens (issued before e2) carry no session family and are
+refused, so users sign in once more after the upgrade.
+
+### Browser token storage and CSRF evaluation
+
+| Option | XSS exposure | CSRF | Cost |
+| --- | --- | --- | --- |
+| A. Both tokens in `localStorage` (current) | script on the origin can read both | none: nothing is sent automatically | none |
+| B. Access token in memory, refresh token in an `httpOnly; Secure; SameSite=Strict` cookie scoped to `/api/auth` | script can use the session while the page is open but cannot copy the refresh token | `/api/auth/refresh` and `/logout` become cookie-authenticated: need `SameSite=Strict`, an `Origin` check against `WEB_ORIGIN`, and a custom header (`X-Requested-With`) that a cross-site form cannot send; responses stay JSON-only so a cross-site page cannot read the new access token | API cookie issue/clear, web boot via `/auth/refresh`, tests; about a day |
+| C. Both in cookies (session-style) | as B | every state-changing endpoint needs CSRF protection | larger change to every route |
+
+Decision for e2: keep A, because after e2 the exposure that justified B is
+much smaller. Rotation means a copied refresh token is detected the next
+time either party refreshes, and that revokes both. A strict CSP (`script-src 'self'`, no inline
+script, `connect-src 'self'`) blocks injected scripts from running and from
+sending data to another origin, and the app has no raw HTML sinks. Option B
+remains the recommended next step once the hosting is chosen: it needs the
+app and API on one site (now true through the nginx proxy) and HTTPS for
+`Secure` cookies. C is not recommended.
+
+### MongoDB image: patched versions and residual risk
+
+`mongo:7.0` (7.0.50) and `mongo:8.0` (8.0.40) both ship 39 HIGH/CRITICAL
+findings: 26 in the `gosu` binary's Go standard library, 2 in glibc, 3 in
+mongosh's bundled `js-yaml` 3.13.1 and 8 in the database tools' Go
+`golang.org/x/net` 0.61.0. CAT's image removes `gosu`, upgrades OS packages
+and now deletes the six unused tools, leaving 5. They are already the
+newest upstream releases (mongosh 2.14.4, database tools 100.20.1, checked
+on 15 December 2026), so no patched image exists to move to. Moving to 8.0
+would not reduce them either. Residual risk:
+
+* `js-yaml` (CVE-2026-59869, CVE-2026-84375, GHSA-5p4m-2wfm-xmqj): denial of
+  service when parsing crafted YAML. mongosh parses YAML only from its own
+  configuration file, which this deployment does not provide; no network
+  path reaches it.
+* `golang.org/x/net/html` (CVE-2026-78661): denial of service when parsing
+  crafted HTML. `mongodump` and `mongorestore` parse no HTML.
+
+Re-check at each image rebuild; the fix arrives with the next mongosh or
+database-tools release.
 
 ## Deliberately not added
 

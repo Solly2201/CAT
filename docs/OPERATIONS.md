@@ -13,13 +13,32 @@ emergency use; that needs the independent validation listed in the README.
 | Performance test | `docker compose -p catperf -f docker-compose.yml -f perf/docker-compose.perf.yml up -d` | isolated `catperf_*` volumes, synthetic accounts |
 | Production | `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d` behind a TLS reverse proxy | named volumes `mongo_data`, `uploads_data` |
 
-The production override publishes no MongoDB or AI-service port, requires
-`JWT_SECRET`, `WEB_ORIGIN`, `MONGODB_URI`, `MONGO_ROOT_USERNAME` and
-`MONGO_ROOT_PASSWORD`, and sets `NODE_ENV=production` (the API then refuses
-the development JWT secret and a wildcard CORS origin, and
-self-registration needs `SMTP_URL`). Set `TRUST_PROXY_HOPS` to the number of
-proxies in front of the API. Never point a performance or restore test at
-production data.
+Topology: the browser talks to one origin. The web container's nginx serves
+the app and forwards `/api/` to the API, with a Content-Security-Policy that
+allows scripts and connections only to that origin. The host's TLS proxy
+forwards to the web container (127.0.0.1:5173) only.
+
+The production override publishes only that web port; MongoDB, the API and
+the AI service have no host port. It requires `JWT_SECRET`, `WEB_ORIGIN`,
+`MONGO_ROOT_USERNAME`, `MONGO_ROOT_PASSWORD`, `MONGO_APP_PASSWORD` and
+`MONGO_BACKUP_PASSWORD` (URL-safe, e.g. `openssl rand -hex 24`), and sets
+`NODE_ENV=production` (the API then refuses the development JWT secret and a
+wildcard CORS origin, and self-registration needs `SMTP_URL`).
+`TRUST_PROXY_HOPS` defaults to 2 there (TLS proxy and nginx). Never point a
+performance or restore test at production data.
+
+MongoDB accounts (least privilege, `infra/mongo/init/10-users.js`):
+
+| Account | Privileges | Used by |
+| --- | --- | --- |
+| root | everything | creating the two accounts below; nothing else |
+| `cap_app` | `readWrite` on `cap` only | the API (connection string built by the override) |
+| `cap_backup` | `backup`, `restore`, fsync lock/unlock | `ops/backup.sh`, `ops/restore.sh` |
+
+A fresh data volume gets the accounts at first start. For a volume created
+before they existed, or to rotate their passwords, run
+`ops/mongo-users.sh` with the new values in the environment, then restart
+the API.
 
 ## 2. Health and signals
 
@@ -80,14 +99,35 @@ index and models, which are rebuilt or downloaded and hash-checked
 (section 5); the code, which is in Git.
 
 ```bash
-# backup (from the repository root, stack running)
+# from the repository root, stack running; production:
+export COMPOSE="docker compose -f docker-compose.yml -f docker-compose.prod.yml"
 ops/backup.sh backups
-# production: COMPOSE="docker compose -f docker-compose.yml -f docker-compose.prod.yml" \
-#   MONGO_DUMP_URI="mongodb://user:pass@localhost:27017/?authSource=admin" ops/backup.sh backups
-
-# restore (verifies SHA-256 first; restores with --drop; restarts the API)
+# verifies SHA-256, restores with --drop, rebuilds petition counts, checks
+# references, restarts the API; exit 1 if references dangle
 ops/restore.sh backups <stamp>
+docker compose ... exec api node dist/scripts/storage-sweep.js   # "missing": 0
 ```
+
+The scripts authenticate as `cap_backup` (and `cap_app` for the count
+repair) using passwords from the mongo container's environment; nothing
+secret is passed on the command line of the host.
+
+**Consistency under concurrent writes** (measured, `docs/PERFORMANCE.md`):
+
+* A plain `mongodump` copies collections one after another, so a dump taken
+  while people use the system can contain a signature whose petition or
+  citizen is missing (observed in 1 of 4 unlocked dumps under load).
+  `ops/backup.sh` therefore dumps under `db.fsyncLock()`: one point in time,
+  no dangling references in 4 of 4 locked dumps. Writes wait during the
+  lock (about 3 s at the tested size, mostly tool start-up) and do not
+  fail; the pause is printed. If dumps grow past about 30 s, convert MongoDB
+  to a single-node replica set and use `mongodump --oplog` instead.
+* A petition signature is two writes without a transaction, so any snapshot
+  can catch a signature before its count increment. Counts are a cache of
+  the signature rows; the restore rebuilds them (`ops/check-consistency.js`).
+* Photos are archived after the dump. Every photo the dump references was
+  in the archive in all 8 test backups; later uploads appear as orphans,
+  which `storage:sweep` removes.
 
 Backups contain personal data. Encrypt them at rest (for example
 `age` or `gpg` before they leave the host), restrict access to the people who
@@ -175,13 +215,13 @@ amendments, and a wrong automatic inference is worse than a dated notice.
 | Data | Retention today | Deletion |
 | --- | --- | --- |
 | Accounts | until deleted by an administrator | no self-service deletion yet |
+| Sign-in sessions | 30 days from sign-in (MongoDB TTL) | sign-out, sign-out everywhere, or reuse detection revokes them |
 | Civic reports and photos | indefinite | administrator, database level |
 | Petitions and signatures | indefinite (public record of support) | administrator, database level |
 | Legal questions | not stored (no access log; request log has id, method, path) | nothing to delete |
 | Backups | per section 4 policy | expire by rotation |
 
-A retention period, self-service account deletion and an anonymisation rule
-for reports of deleted accounts are policy decisions for the operating
-institution under the Digital Personal Data Protection Act, 2023. They must
-be decided before any real users are admitted; the technical work is small
-(delete account, null `reporterId`, keep the anonymised report).
+Retention periods, self-service account deletion and anonymisation are
+proposed in [DATA_RETENTION_PLAN.md](DATA_RETENTION_PLAN.md) for policy
+approval; they must be decided and implemented before real users are
+admitted.
