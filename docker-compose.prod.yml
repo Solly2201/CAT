@@ -3,22 +3,32 @@
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 #
 # Differences from the development defaults:
-#   * MongoDB and the AI service publish no host ports. Only the API and the
-#     web server are reachable, and only through the host's reverse proxy.
+#   * Only the web server publishes a port (127.0.0.1:5173), for the host's
+#     TLS reverse proxy. It serves the app and forwards /api/ to the API, so
+#     MongoDB, the API and the AI service publish no host ports.
 #   * NODE_ENV=production, so the API refuses the placeholder JWT secret and a
 #     wildcard CORS origin, and self-registration needs SMTP_URL.
 #   * Required values have no fallback: compose stops with an error if they
 #     are unset, instead of starting with a development default.
-#   * MongoDB requires authentication.
+#   * MongoDB requires authentication, and the API connects as cap_app, which
+#     can read and write the cap database and nothing else. The root account
+#     only creates the accounts (infra/mongo/init/10-users.js) and backups use
+#     cap_backup (ops/backup.sh). Use URL-safe passwords, e.g.
+#     `openssl rand -hex 24`.
 #
-# TLS terminates at the reverse proxy (not part of this file). Set
-# TRUST_PROXY_HOPS to the number of proxies in front of the API.
+# TLS terminates at the reverse proxy (not part of this file), which forwards
+# to 127.0.0.1:5173. TRUST_PROXY_HOPS=2 counts that proxy and the web
+# container's nginx.
 services:
   mongo:
     ports: !reset []
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:?set MONGO_ROOT_USERNAME}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?set MONGO_APP_PASSWORD}
+      MONGO_BACKUP_PASSWORD: ${MONGO_BACKUP_PASSWORD:?set MONGO_BACKUP_PASSWORD}
+    volumes:
+      - ./infra/mongo/init/10-users.js:/docker-entrypoint-initdb.d/10-users.js:ro
     restart: unless-stopped
 
   ai:
@@ -26,12 +36,13 @@ services:
     restart: unless-stopped
 
   api:
+    ports: !reset []
     environment:
       NODE_ENV: production
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
       WEB_ORIGIN: ${WEB_ORIGIN:?set WEB_ORIGIN}
-      MONGODB_URI: ${MONGODB_URI:?set MONGODB_URI, e.g. mongodb://user:pass@mongo:27017/cap?authSource=admin}
-      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+      MONGODB_URI: mongodb://cap_app:${MONGO_APP_PASSWORD:?set MONGO_APP_PASSWORD}@mongo:27017/cap?authSource=admin
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-2}
     restart: unless-stopped
 
   web:

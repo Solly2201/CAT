@@ -6,6 +6,9 @@
  * inserting the report. This sweep compares the files in each storage scope
  * with the stored names recorded on civic reports.
  *
+ * It also counts the opposite fault, a referenced file that does not exist
+ * ("missing"), which after a restore means the backup was inconsistent.
+ *
  * Dry run by default: it prints what it would delete. Pass --delete to
  * remove orphans. Files younger than the grace period (default 60 minutes,
  * --grace-minutes N) are never touched, so an upload whose report is being
@@ -44,8 +47,10 @@ async function main() {
   const root = resolve(process.cwd(), env.LOCAL_STORAGE_ROOT);
   let orphans = 0;
   let removed = 0;
+  const present = new Set<string>();
   for (const scope of SCOPES) {
     for (const name of await storage.list(scope)) {
+      present.add(`${scope}/${name}`);
       if (referenced.has(`${scope}/${name}`)) continue;
       const { mtimeMs } = await stat(join(root, scope, name));
       if (mtimeMs > cutoff) continue;
@@ -57,7 +62,13 @@ async function main() {
       }
     }
   }
-  console.log(JSON.stringify({ referenced: referenced.size, orphans, removed, graceMinutes }));
+  let missing = 0;
+  for (const key of referenced) {
+    if (present.has(key)) continue;
+    missing += 1;
+    console.log(`missing ${key}`);
+  }
+  console.log(JSON.stringify({ referenced: referenced.size, missing, orphans, removed, graceMinutes }));
   await mongoose.disconnect();
 }
 

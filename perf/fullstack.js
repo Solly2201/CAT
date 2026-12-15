@@ -3,7 +3,8 @@
 // registers synthetic accounts and creates reports, petitions and signatures.
 //
 //   PROFILE=baseline|load|spike|stress|soak  (default load)
-//   BASE=http://api:4000/api
+//   BASE=http://api:4000/api   (http://web/api to go through the web nginx)
+//   LEGAL_ONLY=1 | NO_AI=1     (AI endpoints only | database endpoints only)
 //
 // The API must run with TRUST_PROXY_HOPS=1. Each request carries a
 // synthetic X-Forwarded-For address, so the per-IP rate limits behave as
@@ -174,7 +175,8 @@ export function setup() {
 
 export default function (data) {
   const token = data.tokens[(exec.vu.idInTest - 1) % data.tokens.length];
-  const roll = __ENV.LEGAL_ONLY ? 0 : Math.random();
+  // LEGAL_ONLY: AI endpoints only. NO_AI: database-backed actions only.
+  const roll = __ENV.LEGAL_ONLY ? 0 : __ENV.NO_AI ? 0.55 + Math.random() * 0.45 : Math.random();
 
   if (roll < 0.4) {
     group("legal answer", () => {
